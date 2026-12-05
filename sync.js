@@ -225,10 +225,12 @@ function listenAllAssignments(callback) {
   const q = query(collection(db, "assignments"), where("date", "==", dateKey));
 
   whenReady().then(() => {
-    unsub = onSnapshot(q, (snap) => {
+    unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
       const docs = [];
       snap.forEach(docSnap => docs.push({ id: docSnap.id, ...docSnap.data() }));
-      callback(docs);
+      // 2º argumento: si viene del caché (sin señal / reconectando) todavía
+      // puede faltar lo que el auxiliar acaba de enviar.
+      callback(docs, { fromCache: snap.metadata.fromCache });
     }, (e) => {
       console.warn("[sync.js] No se pudo escuchar las asignaciones:", e);
       callback(null);
@@ -384,6 +386,45 @@ function listenAuxiliarHandoffs(auxName, myPhone, callback) {
   return () => { if (unsub) unsub(); };
 }
 
+// Ruta en vivo de un auxiliar (documento auxiliarStatus de hoy).
+function listenAuxiliarRoute(auxPhone, callback) {
+  if (!db || !auxPhone) return () => {};
+  let unsub = null, cancelled = false;
+  whenReady().then(() => {
+    if (cancelled) return;
+    unsub = onSnapshot(doc(db, "auxiliarStatus", `${auxPhone}_${localDateKey()}`), (snap) => {
+      callback(snap.exists() ? snap.data() : null, { fromCache: snap.metadata.fromCache });
+    }, (e) => {
+      console.warn("[sync.js] No se pudo escuchar la ruta del auxiliar:", e);
+      callback(null, { error: true });
+    });
+  });
+  return () => { cancelled = true; if (unsub) unsub(); };
+}
+
+// Muestra de visitas pasadas de un auxiliar para estimar cuánto se demora
+// según el número de tubos (una sola lectura, sin tiempo real).
+async function getAuxiliarHistorySample(auxPhone) {
+  await whenReady();
+  try {
+    const q = query(collection(db, "historialVisitas"), where("auxiliarPhone", "==", auxPhone));
+    const snap = await getDocs(q);
+    const out = [];
+    snap.forEach(d => {
+      const x = d.data();
+      out.push({
+        estado: x.estado, duracionTotalMin: x.duracionTotalMin,
+        tubosTotal: x.tubosTotal || 0, examenesCount: x.examenesCount || 0, fecha: x.fecha || "",
+      });
+    });
+    out.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    return out.slice(0, 200);
+  } catch (e) {
+    console.warn("[sync.js] No se pudo leer el historial para estimar tiempos:", e);
+    return [];
+  }
+}
+
 async function claimAuxiliarHandoff(handoffId) {
   if (!db) return;
   try {
@@ -422,5 +463,6 @@ window.ReporteSync = {
   listenAllAssignments,
   getMyAuxiliarIdentity, loginAuxiliarWithPhone, logoutAuxiliar,
   submitAuxiliarHandoff, listenAuxiliarHandoffs, claimAuxiliarHandoff,
+  listenAuxiliarRoute, getAuxiliarHistorySample,
   getAllProfilePhotos, AUXILIARES_LAB,
 };

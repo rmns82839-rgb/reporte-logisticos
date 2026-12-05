@@ -3123,3 +3123,33 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
   background: color-mix(in srgb, #7c5cff 14%, transparent); border: 1px solid color-mix(in srgb, #7c5cff 40%, transparent); color: var(--text); }
 .prepost-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
   letter-spacing: .4px; vertical-align: middle; background: color-mix(in srgb, #7c5cff 22%, transparent); color: var(--text); }
+
+/* Ruta del auxiliar (vista del logístico) */
+.aux-route-bar{margin:10px 0;}
+.aux-route-open{width:100%;display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;padding:12px 14px;border-radius:14px;
+  border:1px solid color-mix(in srgb,#4f9dff 45%,transparent);background:color-mix(in srgb,#4f9dff 12%,var(--bg-card,#10182a));color:var(--text);cursor:pointer;}
+.aux-route-open-title{font-weight:800;font-size:14px;white-space:normal;}
+.aux-route-open-sub{font-size:12px;opacity:.8;white-space:normal;}
+.aux-route-summary{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0 12px;}
+.aux-route-stat{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:10px 6px;border-radius:12px;text-align:center;
+  background:color-mix(in srgb,var(--text) 6%,transparent);}
+.aux-route-stat b{font-size:17px;}
+.aux-route-stat span{font-size:11px;opacity:.75;}
+.aux-route-note{grid-column:1/-1;margin:0;font-size:11.5px;opacity:.7;text-align:center;}
+.aux-route-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;}
+.aux-route-row{padding:11px 12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--text) 14%,transparent);display:flex;flex-direction:column;gap:5px;}
+.aux-route-row.stage-listo{opacity:.65;}
+.aux-route-row.stage-cancelado{opacity:.6;border-color:color-mix(in srgb,#f85149 50%,transparent);}
+.aux-route-row.stage-arribo,.aux-route-row.stage-paciente,.aux-route-row.stage-toma{border-color:#4f9dff;box-shadow:0 0 0 1px #4f9dff inset;}
+.aux-route-row-head{display:flex;align-items:flex-start;gap:8px;}
+.aux-route-num{flex:0 0 auto;min-width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;
+  background:color-mix(in srgb,#4f9dff 25%,transparent);}
+.aux-route-name{flex:1;font-weight:700;font-size:14px;white-space:normal;word-break:break-word;}
+.aux-route-hora{flex:0 0 auto;font-size:12px;opacity:.8;}
+.aux-route-stage{font-weight:800;font-size:13px;}
+.aux-route-times,.aux-route-meta,.aux-route-addr{font-size:12px;opacity:.85;white-space:normal;word-break:break-word;}
+.aux-route-links{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.aux-route-links a{display:flex;align-items:center;justify-content:center;padding:8px;border-radius:10px;font-size:12.5px;font-weight:700;text-decoration:none;color:var(--text);
+  background:color-mix(in srgb,var(--text) 8%,transparent);}
+.aux-route-novedad{font-size:12.5px;padding:7px 9px;border-radius:10px;background:color-mix(in srgb,#f5a524 18%,transparent);white-space:normal;word-break:break-word;}
+.aux-route-tag{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:color-mix(in srgb,#7c5cff 22%,transparent);}

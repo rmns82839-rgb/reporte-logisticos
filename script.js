@@ -2053,6 +2053,7 @@ function startHandoffListener() {
   if (!window.ReporteSync) return;
   const auxName = currentAuxName();
   if (auxName === handoffListenerAuxName) return;
+  startRouteListener(auxName);
   if (stopHandoffListener) { stopHandoffListener(); stopHandoffListener = null; }
   handoffListenerAuxName = auxName;
 
@@ -2063,7 +2064,14 @@ function startHandoffListener() {
   }
   const myIdentity = window.ReporteSync.getMyIdentity();
   if (!myIdentity) { currentHandoffDocs = []; handoffBanner.hidden = true; return; }
-  stopHandoffListener = window.ReporteSync.listenAuxiliarHandoffs(auxName, myIdentity.phone, renderHandoffBanner);
+  stopHandoffListener = window.ReporteSync.listenAuxiliarHandoffs(auxName, myIdentity.phone, (docs, meta) => {
+    renderHandoffBanner(docs);
+    // Sin señal / reconectando (ej. saliendo del ascensor): se avisa en vez
+    // de dejar la pantalla quieta, hasta que llegue la respuesta del servidor.
+    const sync = !!(meta && meta.fromCache) && navigator.onLine !== false;
+    if (sync && !handoffSyncBusy && window.showBusy) { handoffSyncBusy = true; window.showBusy("Recibiendo entregas…"); }
+    if (!sync && handoffSyncBusy && window.hideBusy) { handoffSyncBusy = false; window.hideBusy(); }
+  });
 }
 
 // IDs ya importados (se guardan localmente) — si el "claimed" tarda en
@@ -2096,6 +2104,7 @@ function dedupeHandoffDocs(docs) {
 }
 
 let handoffImporting = false;
+let handoffSyncBusy = false;
 
 function renderHandoffBanner(docs) {
   const rawIds = (docs || []).map(d => d.id);
@@ -2205,6 +2214,226 @@ handoffBannerImportBtn.addEventListener("click", () => {
     handoffImporting = false;
   }
 });
+
+// ---------------- Ruta del auxiliar en vivo (solo lectura) ----------------
+// El auxiliar publica su ruta (auxiliarStatus) cada vez que cambia algo;
+// acá se lee en tiempo real: etapa de cada paciente, direcciones, tubos,
+// novedades y un estimado de cuánto le falta según su propio historial.
+const auxRouteBar = document.getElementById("auxRouteBar");
+const auxRouteOpenTitle = document.getElementById("auxRouteOpenTitle");
+const auxRouteOpenSub = document.getElementById("auxRouteOpenSub");
+const auxRouteModal = document.getElementById("auxRouteModal");
+const auxRouteTitle = document.getElementById("auxRouteTitle");
+const auxRouteLive = document.getElementById("auxRouteLive");
+const auxRouteSummary = document.getElementById("auxRouteSummary");
+const auxRouteList = document.getElementById("auxRouteList");
+
+let stopRouteListener = null;
+let routeListenerAux = null;
+let routeData = null;        // último documento auxiliarStatus
+let routeReceivedAt = 0;     // cuándo llegó (en este celular)
+let etaModel = null;
+let routeTicker = null;
+
+function escRoute(t) {
+  return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function auxPhoneByName(name) {
+  const map = (window.ReporteSync && window.ReporteSync.AUXILIARES_LAB) || {};
+  const hit = Object.entries(map).find(([, info]) => info.name === name);
+  return hit ? hit[0] : null;
+}
+
+function startRouteListener(auxName) {
+  if (auxName === routeListenerAux) return;
+  if (stopRouteListener) { stopRouteListener(); stopRouteListener = null; }
+  routeListenerAux = auxName;
+  routeData = null; etaModel = null;
+  const phone = auxPhoneByName(auxName);
+  if (!phone || !window.ReporteSync || !window.ReporteSync.listenAuxiliarRoute) {
+    auxRouteBar.hidden = true;
+    return;
+  }
+  auxRouteBar.hidden = false;
+  auxRouteOpenTitle.textContent = `🗺️ Ruta de ${auxName}`;
+  auxRouteOpenSub.textContent = "Conectando…";
+  stopRouteListener = window.ReporteSync.listenAuxiliarRoute(phone, (data, meta) => {
+    routeData = data;
+    if (!(meta && meta.fromCache && !data)) routeReceivedAt = Date.now();
+    renderRouteBarSummary();
+    if (!auxRouteModal.hidden) renderRouteModal();
+  });
+  // El historial (para estimar tiempos) se lee una sola vez por auxiliar.
+  window.ReporteSync.getAuxiliarHistorySample(phone).then(hist => {
+    etaModel = buildEtaModel(hist);
+    renderRouteBarSummary();
+    if (!auxRouteModal.hidden) renderRouteModal();
+  });
+}
+
+function median(arr) {
+  const a = arr.slice().sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function buildEtaModel(hist) {
+  const ok = (hist || []).filter(h => h.estado === "listo" && h.duracionTotalMin > 0 && h.duracionTotalMin < 240);
+  if (ok.length === 0) return null;
+  const totTubes = ok.reduce((s, h) => s + (h.tubosTotal || 0), 0);
+  const totExams = ok.reduce((s, h) => s + (h.examenesCount || 0), 0);
+  return { visits: ok, tubesPerExam: totExams > 0 ? totTubes / totExams : null };
+}
+
+// Minutos esperados con esa cantidad de tubos: visitas con tubos iguales
+// (±1); si hay pocas, se abre a ±2; si no, el promedio general.
+function estimateMinutes(tubes) {
+  if (!etaModel) return null;
+  if (tubes != null && tubes > 0) {
+    for (const tol of [1, 2]) {
+      const near = etaModel.visits.filter(h => Math.abs((h.tubosTotal || 0) - tubes) <= tol).map(h => h.duracionTotalMin);
+      if (near.length >= 3) return { min: Math.round(median(near)), n: near.length };
+    }
+  }
+  const all = etaModel.visits.map(h => h.duracionTotalMin);
+  return { min: Math.round(median(all)), n: all.length };
+}
+
+function routeStage(p) {
+  if (p.estado === "cancelado") return { key: "cancelado", icon: "❌", label: "Cancelado" };
+  if (p.estado === "listo" || p.horaSalida) return { key: "listo", icon: "✅", label: "Terminó" };
+  if (p.horaToma) return { key: "toma", icon: "🩸", label: "Muestra tomada" };
+  if (p.arriboPaciente) return { key: "paciente", icon: "🚪", label: "Con el paciente" };
+  if (p.arriboSitio) return { key: "arribo", icon: "📍", label: "Llegó al sitio" };
+  return { key: "pendiente", icon: "⏳", label: "Pendiente" };
+}
+
+function nowMinutesLocal() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+function minToClock(mins) {
+  const t = ((Math.round(mins) % 1440) + 1440) % 1440;
+  const h = Math.floor(t / 60), m = t % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function routeTubes(p) {
+  if (p.tubosTotal > 0) return { n: p.tubosTotal, est: false };
+  if (etaModel && etaModel.tubesPerExam && p.examenesCount > 0) {
+    return { n: Math.max(1, Math.round(p.examenesCount * etaModel.tubesPerExam)), est: true };
+  }
+  return null;
+}
+
+function routeAnalysis() {
+  const pats = (routeData && routeData.patients) || [];
+  let remaining = 0, hasEta = false;
+  const nowM = nowMinutesLocal();
+  const rows = pats.map(p => {
+    const stage = routeStage(p);
+    const tubes = routeTubes(p);
+    const est = (stage.key === "pendiente" || stage.key === "arribo" || stage.key === "paciente" || stage.key === "toma")
+      ? estimateMinutes(tubes ? tubes.n : null) : null;
+    let left = null;
+    if (est) {
+      left = est.min;
+      const t0 = timeLabelToMinutes(p.arriboSitio);
+      if (stage.key !== "pendiente" && t0 !== null) {
+        let el = nowM - t0; if (el < 0) el += 1440;
+        left = Math.max(2, est.min - el);
+      }
+      remaining += left; hasEta = true;
+    }
+    return { p, stage, tubes, est, left };
+  });
+  return { rows, remaining, hasEta };
+}
+
+function renderRouteBarSummary() {
+  if (!routeData) {
+    auxRouteOpenSub.textContent = routeListenerAux && auxPhoneByName(routeListenerAux) ? "Aún no publica su ruta de hoy" : "";
+    return;
+  }
+  const { rows } = routeAnalysis();
+  const total = rows.length;
+  const done = rows.filter(r => r.stage.key === "listo" || r.stage.key === "cancelado").length;
+  const live = rows.find(r => ["arribo", "paciente", "toma"].includes(r.stage.key));
+  auxRouteOpenSub.textContent = `${done}/${total} listos` + (live ? ` · ${live.stage.icon} ${live.stage.label}: ${(live.p.nombre || "").split(" ")[0]}` : "");
+}
+
+function renderRouteModal() {
+  auxRouteTitle.textContent = `🗺️ Ruta de ${routeListenerAux || "auxiliar"}`;
+  if (!routeData) {
+    auxRouteLive.textContent = "Todavía no hay ruta publicada hoy.";
+    auxRouteSummary.innerHTML = "";
+    auxRouteList.innerHTML = "";
+    return;
+  }
+  const secs = Math.max(0, Math.round((Date.now() - routeReceivedAt) / 1000));
+  const upd = routeData.updatedAt && routeData.updatedAt.toDate ? routeData.updatedAt.toDate() : null;
+  const ago = upd ? Math.max(0, Math.round((Date.now() - upd.getTime()) / 60000)) : null;
+  auxRouteLive.textContent = ago != null
+    ? `🟢 En vivo · última actualización del auxiliar hace ${ago < 1 ? "menos de 1" : ago} min`
+    : `🟢 En vivo · recibido hace ${secs}s`;
+
+  const { rows, remaining, hasEta } = routeAnalysis();
+  const total = rows.length;
+  const done = rows.filter(r => r.stage.key === "listo" || r.stage.key === "cancelado").length;
+  const tubesTotal = rows.reduce((s, r) => s + (r.tubes ? r.tubes.n : 0), 0);
+  const anyEst = rows.some(r => r.tubes && r.tubes.est);
+  const sample = etaModel ? etaModel.visits.length : 0;
+  auxRouteSummary.innerHTML = `
+    <div class="aux-route-stat"><b>${done}/${total}</b><span>pacientes listos</span></div>
+    <div class="aux-route-stat"><b>${anyEst ? "≈" : ""}${tubesTotal}</b><span>tubos en la ruta</span></div>
+    <div class="aux-route-stat"><b>${hasEta ? "≈" + Math.round(remaining) + " min" : "—"}</b><span>de atención por hacer</span></div>
+    <div class="aux-route-stat"><b>${hasEta ? minToClock(nowMinutesLocal() + remaining) : "—"}</b><span>termina aprox.</span></div>
+    <p class="aux-route-note">${hasEta
+      ? `Estimado con ${sample} visitas pasadas de este auxiliar según los tubos de cada paciente. Solo cuenta el tiempo en el paciente, no el desplazamiento.`
+      : "Sin historial suficiente todavía para estimar tiempos."}</p>`;
+
+  auxRouteList.innerHTML = rows.map((r, i) => {
+    const p = r.p;
+    const q = encodeURIComponent((p.direccion || "").replace(/\s+/g, " ").trim() + ", Bogotá, Colombia");
+    const tag = p.tomaTipo ? ` <span class="aux-route-tag">${p.tomaTipo === "pre" ? "PRE" : "POST"}</span>` : "";
+    const times = [
+      p.arriboSitio ? `📍 ${escRoute(p.arriboSitio)}` : "",
+      p.arriboPaciente ? `🚪 ${escRoute(p.arriboPaciente)}` : "",
+      p.horaToma ? `🩸 ${escRoute(p.horaToma)}` : "",
+      p.horaSalida ? `🚶 ${escRoute(p.horaSalida)}` : "",
+    ].filter(Boolean).join(" · ");
+    const extra = [];
+    if (r.tubes) extra.push(`🧪 ${r.tubes.est ? "≈" : ""}${r.tubes.n} tubo${r.tubes.n !== 1 ? "s" : ""}${r.tubes.est ? " (estimado)" : ""}`);
+    if (p.examenesCount) extra.push(`${p.examenesCount} examen${p.examenesCount !== 1 ? "es" : ""}`);
+    if (r.est) extra.push(`⏱️ ≈${r.stage.key === "pendiente" ? r.est.min : Math.round(r.left)} min${r.stage.key === "pendiente" ? "" : " restantes"}`);
+    return `
+      <div class="aux-route-row stage-${r.stage.key}">
+        <div class="aux-route-row-head">
+          <span class="aux-route-num">${i + 1}</span>
+          <span class="aux-route-name">${escRoute(p.nombre || "(sin nombre)")}${tag}</span>
+          <span class="aux-route-hora">${escRoute(p.hora || "")}</span>
+        </div>
+        <div class="aux-route-stage">${r.stage.icon} ${r.stage.label}${p.estado === "cancelado" && p.motivoCancelacion ? ` — ${escRoute(p.motivoCancelacion)}` : ""}</div>
+        ${times ? `<div class="aux-route-times">${times}</div>` : ""}
+        <div class="aux-route-meta">${escRoute(p.tipoCliente || "")}${extra.length ? " · " + extra.join(" · ") : ""}</div>
+        ${p.direccion ? `<div class="aux-route-addr">📍 ${escRoute(p.direccion)}</div>
+        <div class="aux-route-links">
+          <a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">🗺️ Maps</a>
+          <a href="https://waze.com/ul?q=${q}&navigate=yes" target="_blank" rel="noopener">🚗 Waze</a>
+        </div>` : ""}
+        ${p.novedades ? `<div class="aux-route-novedad">📝 ${escRoute(p.novedades)}</div>` : ""}
+      </div>`;
+  }).join("");
+}
+
+document.getElementById("auxRouteOpenBtn").addEventListener("click", () => {
+  auxRouteModal.hidden = false;
+  renderRouteModal();
+  clearInterval(routeTicker);
+  routeTicker = setInterval(() => { if (!auxRouteModal.hidden) renderRouteModal(); }, 20000);
+});
+function closeRouteModal() { auxRouteModal.hidden = true; clearInterval(routeTicker); }
+document.getElementById("auxRouteModalClose").addEventListener("click", closeRouteModal);
+document.getElementById("auxRouteBackBtn").addEventListener("click", closeRouteModal);
+auxRouteModal.addEventListener("click", (e) => { if (e.target === auxRouteModal) closeRouteModal(); });
 
 // ---------------- Saludo con avatar del logístico ----------------
 function renderWelcomeStrip() {
