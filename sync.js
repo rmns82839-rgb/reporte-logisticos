@@ -386,6 +386,58 @@ function listenAuxiliarHandoffs(auxName, myPhone, callback) {
   return () => { if (unsub) unsub(); };
 }
 
+// Catálogo de exámenes (lo clasifican los auxiliares) — lectura para el logístico.
+async function getExamCatalog() {
+  await whenReady();
+  try {
+    const snap = await getDocs(collection(db, "examenesCatalogo"));
+    const out = [];
+    snap.forEach(d => out.push({ id: d.id, ...d.data() }));
+    return out;
+  } catch (e) {
+    console.warn("[sync.js] No se pudo leer el catálogo de exámenes:", e);
+    return [];
+  }
+}
+
+// Avisos del logístico al auxiliar. Se guardan en "auxiliarHandoffs" (colección
+// que ya existe y ya tiene permisos) marcados isSignal=true y claimed=true para
+// que NUNCA aparezcan como una entrega por importar. ID fijo por logístico:
+// tocar el botón varias veces solo sobrescribe el mismo documento.
+//   kind "aviso"  → "voy para la dirección de este paciente"
+//   kind "pedido" → "pásame las muestras que ya tengas listas"
+function signalDocId(kind, auxPhone, logPhone) {
+  return `${kind}_${auxPhone}_${logPhone}_${localDateKey()}`;
+}
+async function sendLogisticoSignal(kind, aux, logistico, extra) {
+  await whenReady();
+  const id = signalDocId(kind, aux.phone, logistico.phone);
+  await setDoc(doc(db, "auxiliarHandoffs", id), {
+    isSignal: true,
+    claimed: true,
+    kind,
+    status: "activo",
+    date: localDateKey(),
+    auxiliarPhone: aux.phone,
+    auxiliarName: aux.name,
+    logisticoPhone: logistico.phone,
+    logisticoName: logistico.name,
+    createdAt: serverTimestamp(),
+    ...extra,
+  });
+  return id;
+}
+function listenSignal(kind, auxPhone, logPhone, callback) {
+  if (!db) return () => {};
+  let unsub = null, cancelled = false;
+  whenReady().then(() => {
+    if (cancelled) return;
+    unsub = onSnapshot(doc(db, "auxiliarHandoffs", signalDocId(kind, auxPhone, logPhone)),
+      (snap) => callback(snap.exists() ? snap.data() : null), () => callback(null));
+  });
+  return () => { cancelled = true; if (unsub) unsub(); };
+}
+
 // Ruta en vivo de un auxiliar (documento auxiliarStatus de hoy).
 function listenAuxiliarRoute(auxPhone, callback) {
   if (!db || !auxPhone) return () => {};
@@ -464,5 +516,6 @@ window.ReporteSync = {
   getMyAuxiliarIdentity, loginAuxiliarWithPhone, logoutAuxiliar,
   submitAuxiliarHandoff, listenAuxiliarHandoffs, claimAuxiliarHandoff,
   listenAuxiliarRoute, getAuxiliarHistorySample,
+  getExamCatalog, sendLogisticoSignal, listenSignal,
   getAllProfilePhotos, AUXILIARES_LAB,
 };

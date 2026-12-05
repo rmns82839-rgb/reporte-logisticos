@@ -147,6 +147,10 @@
     </button>
   </div>
 
+  <div class="guia-log-bar">
+    <button id="guiaLogOpenBtn" class="guia-log-open" type="button">🧪 Guía de exámenes<small>y exámenes especiales</small></button>
+  </div>
+
   <div id="statsStrip" class="stats-strip"></div>
 
   <main>
@@ -467,9 +471,28 @@
     <button id="auxRouteModalClose" class="icon-btn modal-close" type="button" aria-label="Cerrar">✕</button>
     <h3 id="auxRouteTitle">🗺️ Ruta del auxiliar</h3>
     <p id="auxRouteLive" class="card-hint" style="margin-top:-4px;"></p>
+    <div id="auxRouteActions" class="aux-route-actions"></div>
     <div id="auxRouteSummary" class="aux-route-summary"></div>
     <div id="auxRouteList" class="aux-route-list"></div>
     <button id="auxRouteBackBtn" class="ghost-btn" type="button" style="width:100%;margin-top:12px;">← Volver</button>
+  </div>
+</div>
+
+<div id="guiaLogModal" class="modal-overlay" hidden>
+  <div class="modal-card modal-card-wide">
+    <button id="guiaLogClose" class="icon-btn modal-close" type="button" aria-label="Cerrar">✕</button>
+    <h3>🧪 Guía de exámenes</h3>
+    <div class="guia-tabs">
+      <button type="button" class="guia-tab active" data-guia-tab="catalogo">📚 Catálogo</button>
+      <button type="button" class="guia-tab" data-guia-tab="especiales">⚠️ Especiales</button>
+    </div>
+    <div class="guia-filters">
+      <input type="text" id="guiaLogSearch" class="text-input" placeholder="Buscar por nombre, código o color…">
+      <select id="guiaLogColor" class="text-input"></select>
+    </div>
+    <div id="guiaLogList" class="guia-list"></div>
+    <div id="guiaLogEspeciales" class="guia-list" hidden></div>
+    <button id="guiaLogBack" class="ghost-btn" type="button" style="width:100%;margin-top:12px;">← Volver</button>
   </div>
 </div>
 
@@ -493,6 +516,8 @@
 
 <script type="module" src="sync.js"></script>
 <script src="script.js"></script>
+<script src="especiales.js"></script>
+<script src="guia-logistico.js"></script>
 <script type="module">
   import { initChatSystem } from "./chat.js";
   import { getApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";

@@ -2227,6 +2227,10 @@ const auxRouteTitle = document.getElementById("auxRouteTitle");
 const auxRouteLive = document.getElementById("auxRouteLive");
 const auxRouteSummary = document.getElementById("auxRouteSummary");
 const auxRouteList = document.getElementById("auxRouteList");
+const auxRouteActions = document.getElementById("auxRouteActions");
+let stopPedidoListener = null;
+let pedidoData = null;
+const avisosEnviados = {};   // pacienteId -> hora en que se avisó
 
 let stopRouteListener = null;
 let routeListenerAux = null;
@@ -2249,13 +2253,21 @@ function startRouteListener(auxName) {
   if (auxName === routeListenerAux) return;
   if (stopRouteListener) { stopRouteListener(); stopRouteListener = null; }
   routeListenerAux = auxName;
-  routeData = null; etaModel = null;
+  routeData = null; etaModel = null; pedidoData = null;
+  if (stopPedidoListener) { stopPedidoListener(); stopPedidoListener = null; }
   const phone = auxPhoneByName(auxName);
   if (!phone || !window.ReporteSync || !window.ReporteSync.listenAuxiliarRoute) {
     auxRouteBar.hidden = true;
     return;
   }
   auxRouteBar.hidden = false;
+  const me = window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity();
+  if (me && window.ReporteSync.listenSignal) {
+    stopPedidoListener = window.ReporteSync.listenSignal("pedido", phone, me.phone, (d) => {
+      pedidoData = d;
+      if (!auxRouteModal.hidden) renderRouteModal();
+    });
+  }
   auxRouteOpenTitle.textContent = `🗺️ Ruta de ${auxName}`;
   auxRouteOpenSub.textContent = "Conectando…";
   stopRouteListener = window.ReporteSync.listenAuxiliarRoute(phone, (data, meta) => {
@@ -2390,6 +2402,7 @@ function renderRouteModal() {
       ? `Estimado con ${sample} visitas pasadas de este auxiliar según los tubos de cada paciente. Solo cuenta el tiempo en el paciente, no el desplazamiento.`
       : "Sin historial suficiente todavía para estimar tiempos."}</p>`;
 
+  renderRouteActions(rows);
   auxRouteList.innerHTML = rows.map((r, i) => {
     const p = r.p;
     const q = encodeURIComponent((p.direccion || "").replace(/\s+/g, " ").trim() + ", Bogotá, Colombia");
@@ -2420,9 +2433,58 @@ function renderRouteModal() {
           <a href="https://waze.com/ul?q=${q}&navigate=yes" target="_blank" rel="noopener">🚗 Waze</a>
         </div>` : ""}
         ${p.novedades ? `<div class="aux-route-novedad">📝 ${escRoute(p.novedades)}</div>` : ""}
+        ${p.entregado ? `<div class="aux-route-entregado">📦 Ya entregó las muestras</div>` : ""}
+        ${(r.stage.key !== "listo" && r.stage.key !== "cancelado" && p.direccion) ? `
+          <button type="button" class="aux-route-voy" data-pid="${escRoute(p.id)}" data-nombre="${escRoute(p.nombre || "")}" data-dir="${escRoute(p.direccion)}">
+            ${avisosEnviados[p.id] ? `🏍️ Avisado ${escRoute(avisosEnviados[p.id])} ✓ (tocar para reenviar)` : "🏍️ Voy para allá (avisar al auxiliar)"}
+          </button>` : ""}
       </div>`;
   }).join("");
 }
+
+function renderRouteActions(rows) {
+  // Solo se pueden pedir muestras de pacientes terminados que NO se han entregado ya.
+  const pendientes = rows.filter(r => r.stage.key === "listo" && !r.p.entregado);
+  const yaEntregados = rows.filter(r => r.p.entregado).length;
+  const activo = pedidoData && pedidoData.status === "activo";
+  let html;
+  if (activo) {
+    html = `<div class="aux-route-pedido ok">📦 Pedido enviado — esperando que ${escRoute(routeListenerAux || "el auxiliar")} te entregue las muestras.</div>`;
+  } else if (pendientes.length === 0) {
+    html = `<div class="aux-route-pedido">${yaEntregados > 0 ? "✅ Todo lo terminado ya te lo entregaron." : "Aún no hay pacientes terminados para pedir."}</div>`;
+  } else {
+    html = `<button type="button" id="auxRoutePedirBtn" class="aux-route-pedir">📦 Pedir muestras (${pendientes.length} listo${pendientes.length !== 1 ? "s" : ""} sin entregar)</button>`;
+  }
+  auxRouteActions.innerHTML = html;
+  const btn = document.getElementById("auxRoutePedirBtn");
+  if (btn) btn.addEventListener("click", () => enviarSenal("pedido", btn, {
+    pacienteIds: pendientes.map(r => r.p.id),
+    nombres: pendientes.map(r => r.p.nombre || ""),
+    cantidad: pendientes.length,
+  }, "📦 Pedido enviado"));
+}
+
+function enviarSenal(kind, btn, extra, okTexto, onOk) {
+  const me = window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity();
+  const phone = auxPhoneByName(routeListenerAux);
+  if (!me || !phone) { showToast("Primero inicia sesión y elige el auxiliar", 2800); return; }
+  if (btn) btn.disabled = true;
+  const p = window.ReporteSync.sendLogisticoSignal(kind, { phone, name: routeListenerAux }, { phone: me.phone, name: me.name }, extra);
+  (window.withBusy ? window.withBusy(p, "Avisando al auxiliar…") : p).then(() => {
+    showToast(okTexto, 2400);
+    if (onOk) onOk();
+  }).catch(() => showToast("No se pudo enviar el aviso — revisa tu conexión", 3200))
+    .finally(() => { if (btn) btn.disabled = false; renderRouteModal(); });
+}
+
+auxRouteList.addEventListener("click", (e) => {
+  const b = e.target.closest(".aux-route-voy");
+  if (!b) return;
+  const pid = b.dataset.pid;
+  enviarSenal("aviso", b, { pacienteId: pid, patientName: b.dataset.nombre, address: b.dataset.dir },
+    `🏍️ Le avisé a ${routeListenerAux} que vas para allá`,
+    () => { const d = new Date(); avisosEnviados[pid] = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; });
+});
 
 document.getElementById("auxRouteOpenBtn").addEventListener("click", () => {
   auxRouteModal.hidden = false;

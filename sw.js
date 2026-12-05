@@ -1,4 +1,4 @@
-const CACHE_NAME = "reporte-logisticos-v157";
+const CACHE_NAME = "reporte-logisticos-v158";
 const ASSETS = [
   "./",
   "./index.html",
@@ -7,6 +7,8 @@ const ASSETS = [
   "./papeleria.js",
   "./prepost.js",
   "./busy.js",
+  "./especiales.js",
+  "./guia-logistico.js",
   "./chat.js",
   "./style.css",
   "./script.js",

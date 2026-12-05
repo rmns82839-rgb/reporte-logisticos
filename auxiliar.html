@@ -130,6 +130,11 @@
             </div>
             <div id="examGuideList" class="exam-guide-list"></div>
           </details>
+          <details class="hour-group especiales-details" id="especialesDetails">
+            <summary><span class="group-label">⚠️ Exámenes especiales</span></summary>
+            <input type="text" id="especialesSearch" class="text-input" placeholder="Buscar examen especial…" style="margin:8px 0;">
+            <div id="especialesList"></div>
+          </details>
         </section>
         <section id="summarySection" class="card" hidden>
           <details class="hour-group">
@@ -229,6 +234,7 @@
     </section>
 
     <!-- Pacientes importados -->
+    <div id="logisticoSignals" class="logistico-signals" hidden></div>
     <section id="patientsSection" class="card" hidden>
       <div class="card-head-row">
         <h2 class="card-title">🩺 Pacientes de hoy</h2>
@@ -573,10 +579,11 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<script src="especiales.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, addDoc, writeBatch, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, onSnapshot, doc, addDoc, writeBatch, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { PEOPLE } from "./people.js";
   import { TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
   import { esExamenDobleToma, ensurePrePostTags, syncPrePost, postWindow, parejaDe, prePostReportLines, prePostTag } from "./prepost.js";
@@ -1350,6 +1357,7 @@
           novedades: (p.novedades || "").trim(),
           tomaTipo: p.tomaTipo || "",
           grupoId: p.grupoId || "",
+          entregado: !!p.entregadoLogistico,
         }));
         // Si nada cambió desde la última vez, no se escribe (ahorra red).
         const sig = JSON.stringify([stats, lightPatients]);
@@ -1755,6 +1763,7 @@
       savePatients(currentPatients);
       renderHandoffCard(currentPatients);
       showToast(`📨 ${logistico.name} ya recibió la entrega`, 2400);
+      marcarSenal("pedido", logistico.phone, "atendido");
     }).catch(e => {
       console.warn("[auxiliar.html] Falló el envío al logístico:", e);
       selected.forEach(p => {
@@ -1768,6 +1777,86 @@
       showToast("No se pudo entregar — revisa tu conexión e intenta de nuevo.", 4000);
     });
   });
+
+  // ---------- Avisos del logístico (voy para allá / pedir muestras) ----------
+  // Llegan por "auxiliarHandoffs" con isSignal=true. Cada logístico tiene UN
+  // documento por tipo y día, así que repetir el toque nunca duplica nada.
+  const signalsBox = document.getElementById("logisticoSignals");
+  const activeSignals = {};          // id -> data
+  const signalsSeen = new Set();     // para vibrar/avisar solo la primera vez
+
+  function signalId(kind, logPhone) { return `${kind}_${me.phone}_${logPhone}_${localDateKey()}`; }
+  function marcarSenal(kind, logPhone, status) {
+    const id = signalId(kind, logPhone);
+    if (!activeSignals[id]) return;
+    setDoc(doc(db, "auxiliarHandoffs", id), { status }, { merge: true }).catch(() => {});
+  }
+
+  function renderSignals() {
+    const list = Object.entries(activeSignals).map(([id, d]) => ({ id, ...d }))
+      .filter(d => d.status === "activo")
+      .sort((a, b) => (a.kind === "pedido" ? -1 : 1));
+    signalsBox.hidden = list.length === 0;
+    signalsBox.innerHTML = list.map(d => d.kind === "pedido" ? `
+      <div class="logistico-signal pedido">
+        <div class="logistico-signal-text">📦 <b>${escapeHtmlAux(d.logisticoName)}</b> te pide las muestras${d.cantidad ? ` (${d.cantidad} paciente${d.cantidad !== 1 ? "s" : ""} listo${d.cantidad !== 1 ? "s" : ""})` : ""}.</div>
+        <div class="logistico-signal-actions">
+          <button type="button" class="btn btn-primary" data-act="entregar" data-id="${escapeHtmlAux(d.id)}" data-phone="${escapeHtmlAux(d.logisticoPhone)}">📤 Entregar ahora</button>
+          <button type="button" class="ghost-btn" data-act="ignorar" data-id="${escapeHtmlAux(d.id)}">Ahora no</button>
+        </div>
+      </div>` : `
+      <div class="logistico-signal aviso">
+        <div class="logistico-signal-text">🏍️ <b>${escapeHtmlAux(d.logisticoName)}</b> va para donde <b>${escapeHtmlAux(d.patientName || "tu paciente")}</b>${d.address ? ` — ${escapeHtmlAux(d.address)}` : ""}.</div>
+        <div class="logistico-signal-actions">
+          <button type="button" class="ghost-btn" data-act="ok" data-id="${escapeHtmlAux(d.id)}">👍 Enterado</button>
+        </div>
+      </div>`).join("");
+  }
+
+  signalsBox.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const id = b.dataset.id;
+    if (b.dataset.act === "entregar") {
+      const pending = pendingHandoffPatients(currentPatients);
+      if (pending.length === 0) {
+        // Ya lo entregaste todo: se cierra el pedido sin duplicar nada.
+        setDoc(doc(db, "auxiliarHandoffs", id), { status: "atendido" }, { merge: true }).catch(() => {});
+        showToast("Ya tienes todo entregado ✅", 2400);
+        return;
+      }
+      openHandoffSelectModal(pending);
+      const chip = document.getElementById("handoffLogisticoChips").querySelector(`.payment-chip[data-phone="${b.dataset.phone}"]`);
+      if (chip) chip.click();   // deja elegido a quien pidió
+    } else {
+      setDoc(doc(db, "auxiliarHandoffs", id), { status: b.dataset.act === "ok" ? "visto" : "ignorado" }, { merge: true }).catch(() => {});
+    }
+  });
+
+  if (me) {
+    const sq = query(collection(db, "auxiliarHandoffs"),
+      where("auxiliarPhone", "==", me.phone), where("date", "==", localDateKey()), where("isSignal", "==", true));
+    onSnapshot(sq, (snap) => {
+      snap.docChanges().forEach(ch => {
+        const d = ch.doc.data();
+        if (ch.type === "removed") { delete activeSignals[ch.doc.id]; return; }
+        activeSignals[ch.doc.id] = d;
+        const key = ch.doc.id + "|" + (d.createdAt && d.createdAt.seconds || "") + "|" + d.status;
+        if (d.status === "activo" && !signalsSeen.has(key) && !snap.metadata.fromCache) {
+          signalsSeen.add(key);
+          try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+          showToast(d.kind === "pedido" ? `📦 ${d.logisticoName} te pide las muestras` : `🏍️ ${d.logisticoName} va hacia ${d.patientName || "tu paciente"}`, 3500);
+        }
+      });
+      renderSignals();
+    }, (e) => console.warn("[auxiliar.html] No se pudieron escuchar los avisos del logístico:", e));
+  }
+
+  // Guía de exámenes especiales (lista fija en especiales.js)
+  const especialesList = document.getElementById("especialesList");
+  const especialesSearch = document.getElementById("especialesSearch");
+  window.renderExamenesEspeciales(especialesList, "");
+  especialesSearch.addEventListener("input", () => window.renderExamenesEspeciales(especialesList, especialesSearch.value));
 
   const patientsSection = document.getElementById("patientsSection");
   const patientsList = document.getElementById("patientsList");
