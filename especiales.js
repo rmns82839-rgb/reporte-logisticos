@@ -5,28 +5,25 @@
 // (o pásame las filas y las cargo yo).
 //   alias      → otras formas de escribirlo en la planilla (lo usa el buscador
 //                y el aviso automático en la tarjeta del paciente)
-//   pendiente  → true = falta completarlo con los datos de RutaLab
 (function () {
   window.EXAMENES_ESPECIALES = [
     {
-      nombre: "Litio",
-      alias: ["litio sérico", "litemia"],
-      tubo: "",
-      ayuno: false, ayuno_horas: null,
-      preparacion: "Pasar a las 6 AM. El paciente debe tomar sus medicamentos ese día. Diligenciar la ficha de toxicología y el consentimiento.",
-      indicacion_dosis: "Preguntar la dosis de litio.",
-      tiempo_critico: "",
-      pendiente: true,
+      nombre: "Ácido Valproico (Valproemia)",
+      alias: ["valproato", "acido valproico", "valproemia", "valproico"],
+      tubo: "Amarillo",
+      ayuno: true, ayuno_horas: 6,
+      preparacion: "Tomar la muestra ANTES de la dosis matutina. Usualmente 10-12 horas después de la última dosis nocturna. Indicar la hora exacta de la última toma al momento de la toma.",
+      indicacion_dosis: "Preguntar al paciente: dosis actual (mg), frecuencia de toma y hora exacta de la última dosis",
+      tiempo_critico: "Nivel valle: 10-12 horas después de la última dosis",
     },
     {
-      nombre: "Ácido valproico",
-      alias: ["valproato", "acido valproico"],
-      tubo: "",
+      nombre: "Litio (Litemia)",
+      alias: ["litio", "litemia", "litio serico"],
+      tubo: "Amarillo",
       ayuno: false, ayuno_horas: null,
-      preparacion: "Pasar a las 6 AM. El paciente debe tomar sus medicamentos ese día. Diligenciar la ficha de toxicología y el consentimiento.",
-      indicacion_dosis: "Preguntar la dosis de ácido valproico.",
-      tiempo_critico: "",
-      pendiente: true,
+      preparacion: "NO se requiere ayuno estricto, pero el tiempo es CRÍTICO. Tomar exactamente 12 horas después de la última dosis. Si la última dosis fue a las 8:00 p.m., la muestra debe tomarse a las 8:00 a.m. del día siguiente.",
+      indicacion_dosis: "Preguntar al paciente: dosis actual (mg), frecuencia de toma y hora exacta de la última dosis",
+      tiempo_critico: "EXACTAMENTE 12 horas después de la última dosis — más importante que el ayuno",
     },
   ];
 
