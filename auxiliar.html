@@ -398,6 +398,7 @@
       <button id="patientCancelBtn" type="button" class="cancel-link-btn">❌ Cancelar</button>
     </div>
     <div id="patientPrePostBanner" class="prepost-banner" hidden></div>
+    <div id="patientEspecialBox" hidden></div>
     <p id="patientCardAddress" class="patient-card-address"></p>
     <div id="patientLinkBanner" class="patient-link-banner" hidden></div>
     <button id="patientLinkBtn" type="button" class="ghost-btn" style="margin-bottom:10px;">🔗 Vincular con otro paciente (mismo domicilio)</button>
@@ -3306,6 +3307,10 @@
     `;
     patientCardMeta.innerHTML = `${escapeHtmlAux(p.tipoCliente)} · Cita ${escapeHtmlAux(p.horaCita)} · Doc: <strong style="color:var(--text);">${escapeHtmlAux(p.tipoDocumento)} ${escapeHtmlAux(cedulaFormateada)}</strong>`;
     patientCardAddress.textContent = p.direccion ? `📍 ${p.direccion}` : "";
+    const espBox = document.getElementById("patientEspecialBox");
+    const esps = window.especialesParaTexto ? window.especialesParaTexto((p.examenes || []).join(" ") + " " + (p.recomendaciones || "")) : [];
+    espBox.hidden = esps.length === 0;
+    espBox.innerHTML = esps.length ? '<div class="especial-aviso">⚠️ Examen especial en este paciente</div>' + esps.map(window.especialCardHtml).join("") : "";
     const ppBanner = document.getElementById("patientPrePostBanner");
     if (p.tomaTipo === "pre") {
       const w = postWindow(p);
