@@ -1359,6 +1359,8 @@
           tomaTipo: p.tomaTipo || "",
           grupoId: p.grupoId || "",
           entregado: !!p.entregadoLogistico,
+          entregadoA: p.entregadoLogisticoNombre || "",
+          entregadoAPhone: p.entregadoLogisticoPhone || "",
         }));
         // Si nada cambió desde la última vez, no se escribe (ahorra red).
         const sig = JSON.stringify([stats, lightPatients]);
@@ -1544,6 +1546,7 @@
     }
     patient.entregadoLogistico = false;
     patient.entregadoLogisticoHora = "";
+    patient.entregadoLogisticoNombre = ""; patient.entregadoLogisticoPhone = "";
     patient.entregadoLogisticoDocId = "";
     return warned;
   }
@@ -1750,6 +1753,8 @@
       p.entregadoLogisticoHora = hora;
       p.entregadoLogisticoDocId = built.results[p.id] || "";
       p.entregadoLogisticoPendiente = true;   // hasta que Firebase confirme
+      p.entregadoLogisticoNombre = logistico.name;
+      p.entregadoLogisticoPhone = logistico.phone;
     });
     savePatients(currentPatients);
     closeHandoffSelectModal();
@@ -1770,8 +1775,11 @@
       selected.forEach(p => {
         p.entregadoLogistico = false;
         p.entregadoLogisticoHora = "";
+        p.entregadoLogisticoNombre = ""; p.entregadoLogisticoPhone = "";
         p.entregadoLogisticoDocId = "";
         p.entregadoLogisticoPendiente = false;
+        p.entregadoLogisticoNombre = "";
+        p.entregadoLogisticoPhone = "";
       });
       savePatients(currentPatients);
       renderPatientsList(currentPatients);
@@ -3509,6 +3517,7 @@
         if (p.entregadoLogistico && p.estado !== "listo" && p.estado !== "cancelado") {
           p.entregadoLogistico = false;
           p.entregadoLogisticoHora = "";
+          p.entregadoLogisticoNombre = ""; p.entregadoLogisticoPhone = "";
           savePatients(currentPatients);
         }
         renderPatientCard();
@@ -3680,6 +3689,19 @@
     showToast("Valor actualizado", 2000);
   });
 
+  // Mientras escribes (con una pausa de 0,7 s) para que el logístico vea la
+  // novedad en tiempo real, sin esperar a que salgas del campo.
+  let novedadesTimer = null;
+  patientNovedades.addEventListener("input", () => {
+    clearTimeout(novedadesTimer);
+    novedadesTimer = setTimeout(() => {
+      const p = getOpenPatient();
+      if (!p) return;
+      p.novedades = patientNovedades.value;
+      persistOpenPatient();
+    }, 700);
+  });
+
   patientNovedades.addEventListener("change", () => {
     const p = getOpenPatient();
     if (!p) return;
@@ -3818,6 +3840,7 @@
     if (p.entregadoLogistico) {
       p.entregadoLogistico = false;
       p.entregadoLogisticoHora = "";
+      p.entregadoLogisticoNombre = ""; p.entregadoLogisticoPhone = "";
     }
     savePatients(currentPatients);
     renderPatientCard();

@@ -2228,6 +2228,9 @@ const auxRouteLive = document.getElementById("auxRouteLive");
 const auxRouteSummary = document.getElementById("auxRouteSummary");
 const auxRouteList = document.getElementById("auxRouteList");
 const auxRouteActions = document.getElementById("auxRouteActions");
+const auxRouteNow = document.getElementById("auxRouteNow");
+const auxRouteNovedades = document.getElementById("auxRouteNovedades");
+const auxRouteTimeline = document.getElementById("auxRouteTimeline");
 let stopPedidoListener = null;
 let pedidoData = null;
 const avisosEnviados = {};   // pacienteId -> hora en que se avisó
@@ -2403,6 +2406,10 @@ function renderRouteModal() {
       : "Sin historial suficiente todavía para estimar tiempos."}</p>`;
 
   renderRouteActions(rows);
+  const tl = buildTimeline(rows);
+  renderRouteNow(rows, tl);
+  renderRouteNovedades(rows);
+  renderRouteTimeline(rows, tl);
   auxRouteList.innerHTML = rows.map((r, i) => {
     const p = r.p;
     const q = encodeURIComponent((p.direccion || "").replace(/\s+/g, " ").trim() + ", Bogotá, Colombia");
@@ -2433,7 +2440,7 @@ function renderRouteModal() {
           <a href="https://waze.com/ul?q=${q}&navigate=yes" target="_blank" rel="noopener">🚗 Waze</a>
         </div>` : ""}
         ${p.novedades ? `<div class="aux-route-novedad">📝 ${escRoute(p.novedades)}</div>` : ""}
-        ${p.entregado ? `<div class="aux-route-entregado">📦 Ya entregó las muestras</div>` : ""}
+        ${p.entregado ? `<div class="aux-route-entregado">📦 ${escRoute(entregaTexto(p))}</div>` : ""}
         ${(r.stage.key !== "listo" && r.stage.key !== "cancelado" && p.direccion) ? `
           <button type="button" class="aux-route-voy" data-pid="${escRoute(p.id)}" data-nombre="${escRoute(p.nombre || "")}" data-dir="${escRoute(p.direccion)}">
             ${avisosEnviados[p.id] ? `🏍️ Avisado ${escRoute(avisosEnviados[p.id])} ✓ (tocar para reenviar)` : "🏍️ Voy para allá (avisar al auxiliar)"}
@@ -2442,16 +2449,177 @@ function renderRouteModal() {
   }).join("");
 }
 
+function entregaTexto(p) {
+  const myPhone = (window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity() || {}).phone;
+  if (p.entregadoAPhone && p.entregadoAPhone === myPhone) return "Te entregó las muestras a ti";
+  if (p.entregadoA) return `Muestras entregadas a ${p.entregadoA}`;
+  return "Ya entregó las muestras";
+}
+
+// ---- Proceso del servicio: ahora / novedades / línea de tiempo ----
+const FASES = [
+  { key: "viaje",    label: "Desplazamiento",     color: "#64748b", icon: "🏍️" },
+  { key: "entrada",  label: "Llegada al paciente", color: "#f5a524", icon: "📍" },
+  { key: "atencion", label: "Atención",            color: "#10b981", icon: "🩸" },
+  { key: "cierre",   label: "Cierre y salida",     color: "#8b5cf6", icon: "🚶" },
+];
+
+function shortName(n) { return String(n || "").trim().split(/\s+/).slice(0, 2).join(" "); }
+function mapsQ(dir) { return encodeURIComponent((dir || "").replace(/\s+/g, " ").trim() + ", Bogotá, Colombia"); }
+
+// Tramos de tiempo de cada visita: viaje (salida anterior → arribo), llegada
+// (arribo sitio → arribo paciente), atención (→ toma) y cierre (→ salida).
+function buildTimeline(rows) {
+  const nowM = nowMinutesLocal();
+  const T = (l) => { const v = timeLabelToMinutes(l); return v === null ? null : v; };
+  const vis = rows.map((r, idx) => ({ r, idx, a: T(r.p.arriboSitio), b: T(r.p.arriboPaciente), c: T(r.p.horaToma), d: T(r.p.horaSalida) }))
+    .filter(v => v.a !== null).sort((x, y) => x.a - y.a);
+  const bars = [];
+  const totals = { viaje: 0, entrada: 0, atencion: 0, cierre: 0 };
+  const travelGaps = [];
+  let prev = null;
+  vis.forEach(v => {
+    const segs = [];
+    const done = v.r.stage.key === "listo" || v.r.stage.key === "cancelado";
+    const add = (key, s, e, open) => {
+      if (s === null || e === null || e < s) return;
+      segs.push({ key, s, e, open: !!open });
+      totals[key] += e - s;
+    };
+    if (prev && prev.d !== null && v.a >= prev.d) { add("viaje", prev.d, v.a); travelGaps.push(v.a - prev.d); }
+    add("entrada", v.a, v.b !== null ? v.b : (done ? v.d : nowM), v.b === null && !done);
+    if (v.b !== null) add("atencion", v.b, v.c !== null ? v.c : (done ? v.d : nowM), v.c === null && !done);
+    if (v.c !== null) add("cierre", v.c, v.d !== null ? v.d : nowM, v.d === null && !done);
+    bars.push({ v, segs });
+    prev = v;
+  });
+  // ¿Va en camino? (terminó el último y aún no llega al siguiente)
+  let enCamino = null;
+  const last = vis[vis.length - 1];
+  const sigue = rows.find(r => r.stage.key === "pendiente");
+  if (last && last.d !== null && last.r.stage.key !== "pendiente" && sigue) {
+    enCamino = { desde: last.d, hacia: sigue, origen: last.r, open: { key: "viaje", s: last.d, e: nowM, open: true } };
+    totals.viaje += Math.max(0, nowM - last.d);
+  }
+  return { bars, totals, travelGaps, enCamino, vis, nowM };
+}
+
+function fmtMin(m) { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; }
+
+function renderRouteNow(rows, tl) {
+  const nowM = tl.nowM;
+  const activo = rows.find(r => ["arribo", "paciente", "toma"].includes(r.stage.key));
+  const avgViaje = tl.travelGaps.length ? tl.travelGaps.reduce((s, x) => s + x, 0) / tl.travelGaps.length : null;
+  const sinTerminar = rows.some(r => r.stage.key !== "listo" && r.stage.key !== "cancelado");
+  let html = "";
+  if (activo) {
+    const p = activo.p;
+    const el = (l) => { const t = timeLabelToMinutes(l); return t === null ? "" : ` (lleva ${fmtMin(Math.max(0, nowM - t))})`; };
+    const txt = activo.stage.key === "arribo"
+      ? `📍 Llegó al sitio a las <b>${escRoute(p.arriboSitio)}</b>${el(p.arriboSitio)} — todavía no está con el paciente`
+      : activo.stage.key === "paciente"
+        ? `🚪 Con el paciente desde las <b>${escRoute(p.arriboPaciente)}</b>${el(p.arriboPaciente)}`
+        : `🩸 Muestra tomada a las <b>${escRoute(p.horaToma)}</b> — cerrando la visita${el(p.horaToma)}`;
+    html = `<div class="now-title">AHORA · ${escRoute(shortName(p.nombre))}</div><div class="now-text">${txt}</div>`;
+  } else if (tl.enCamino) {
+    const e = tl.enCamino, p = e.hacia.p;
+    const eta = avgViaje !== null ? Math.max(0, Math.round(e.desde + avgViaje - nowM)) : null;
+    const llega = avgViaje !== null ? minToClock(e.desde + avgViaje) : null;
+    const dirUrl = e.origen.p.direccion && p.direccion
+      ? `https://www.google.com/maps/dir/?api=1&origin=${mapsQ(e.origen.p.direccion)}&destination=${mapsQ(p.direccion)}&travelmode=driving` : "";
+    html = `<div class="now-title">AHORA · 🏍️ En camino</div>
+      <div class="now-text">Salió de <b>${escRoute(shortName(e.origen.p.nombre))}</b> a las <b>${minToClock(e.desde)}</b> (lleva ${fmtMin(Math.max(0, nowM - e.desde))}) rumbo a <b>${escRoute(shortName(p.nombre))}</b>.</div>
+      <div class="now-sub">${avgViaje !== null
+        ? `Trayecto típico hoy ≈ ${fmtMin(avgViaje)} → llegada aprox. <b>${llega}</b>${eta === 0 ? " (ya debería estar llegando)" : ""}.`
+        : "Aún no hay trayectos previos hoy para estimar."}</div>
+      ${dirUrl ? `<a class="now-link" href="${dirUrl}" target="_blank" rel="noopener">🗺️ Ver el trayecto en Google Maps</a>` : ""}`;
+  } else if (!sinTerminar && rows.length) {
+    html = `<div class="now-title">AHORA</div><div class="now-text">✅ Ruta terminada.</div>`;
+  } else {
+    html = `<div class="now-title">AHORA</div><div class="now-text">⏳ Aún no ha llegado al primer paciente.</div>`;
+  }
+  auxRouteNow.innerHTML = html;
+}
+
+function renderRouteNovedades(rows) {
+  const items = rows.filter(r => (r.p.novedades || "").trim() || (r.p.estado === "cancelado" && r.p.motivoCancelacion));
+  if (!items.length) { auxRouteNovedades.innerHTML = ""; return; }
+  auxRouteNovedades.innerHTML = `<div class="aux-route-novpanel"><div class="nov-title">📝 Novedades en vivo</div>` +
+    items.map(r => `<div class="nov-item"><b>${escRoute(shortName(r.p.nombre))}:</b> ${r.p.estado === "cancelado" && r.p.motivoCancelacion ? `❌ ${escRoute(r.p.motivoCancelacion)}` : ""}${(r.p.novedades || "").trim() ? ` ${escRoute(r.p.novedades.trim())}` : ""}</div>`).join("") + `</div>`;
+}
+
+function renderRouteTimeline(rows, tl) {
+  if (!tl.bars.length) {
+    auxRouteTimeline.innerHTML = '<p class="card-hint" style="text-align:center;">La gráfica aparece cuando marque el primer arribo.</p>';
+    return;
+  }
+  const allSegs = tl.bars.flatMap(b => b.segs).concat(tl.enCamino ? [tl.enCamino.open] : []);
+  const t0 = Math.min(...allSegs.map(s => s.s)) - 3;
+  const t1 = Math.max(tl.nowM, ...allSegs.map(s => s.e)) + 3;
+  const span = Math.max(10, t1 - t0);
+  const pct = (m) => ((m - t0) / span) * 100;
+  const segHtml = (s) => {
+    const f = FASES.find(x => x.key === s.key);
+    const w = Math.max(0.8, pct(s.e) - pct(s.s));
+    return `<span class="tl-seg${s.open ? " open" : ""}" style="left:${pct(s.s).toFixed(2)}%;width:${w.toFixed(2)}%;background:${f.color}" title="${f.label}: ${fmtMin(s.e - s.s)}"></span>`;
+  };
+  // eje de horas
+  const step = span > 240 ? 60 : span > 120 ? 30 : 15;
+  let ticks = "";
+  for (let m = Math.ceil(t0 / step) * step; m <= t1; m += step) {
+    ticks += `<span class="tl-tick" style="left:${pct(m).toFixed(2)}%"><i></i>${minToClock(m).replace(":00 ", " ").replace(" AM", "a").replace(" PM", "p")}</span>`;
+  }
+  const rowsHtml = tl.bars.map((b, i) => {
+    const total = b.segs.reduce((s, x) => s + (x.key === "viaje" ? 0 : x.e - x.s), 0);
+    return `<div class="tl-row"><div class="tl-label"><b>${i + 1}.</b> ${escRoute(shortName(b.v.r.p.nombre))}<small>${fmtMin(total)} en el paciente</small></div>
+      <div class="tl-track">${b.segs.map(segHtml).join("")}</div></div>`;
+  }).join("") + (tl.enCamino ? `<div class="tl-row"><div class="tl-label"><b>→</b> ${escRoute(shortName(tl.enCamino.hacia.p.nombre))}<small>en camino</small></div>
+      <div class="tl-track">${segHtml(tl.enCamino.open)}</div></div>` : "");
+
+  // dona: en qué se va el tiempo
+  const tot = FASES.reduce((s, f) => s + tl.totals[f.key], 0) || 1;
+  const R = 15.9155; let acc = 0;
+  const arcs = FASES.map(f => {
+    const share = tl.totals[f.key] / tot * 100;
+    const el = `<circle class="don-arc" r="${R}" cx="21" cy="21" fill="none" stroke="${f.color}" stroke-width="6" stroke-dasharray="${share.toFixed(2)} ${(100 - share).toFixed(2)}" stroke-dashoffset="${(25 - acc).toFixed(2)}"/>`;
+    acc += share; return el;
+  }).join("");
+  const legend = FASES.map(f => `<div class="don-leg"><i style="background:${f.color}"></i><span>${f.icon} ${f.label}</span><b>${fmtMin(tl.totals[f.key])} · ${Math.round(tl.totals[f.key] / tot * 100)}%</b></div>`).join("");
+
+  auxRouteTimeline.innerHTML = `
+    <div class="tl-box">
+      <div class="tl-title">📊 Línea de tiempo del día</div>
+      <div class="tl-axis">${ticks}</div>
+      ${rowsHtml}
+      <div class="tl-legend">${FASES.map(f => `<span><i style="background:${f.color}"></i>${f.label}</span>`).join("")}</div>
+    </div>
+    <div class="tl-box don-box">
+      <div class="tl-title">🍩 ¿En qué se va el tiempo?</div>
+      <div class="don-wrap"><svg viewBox="0 0 42 42" class="don-svg" role="img" aria-label="Distribución del tiempo">${arcs}<text x="21" y="21.8" text-anchor="middle" class="don-center">${fmtMin(tot)}</text></svg>
+      <div class="don-legend">${legend}</div></div>
+    </div>`;
+}
+
 function renderRouteActions(rows) {
   // Solo se pueden pedir muestras de pacientes terminados que NO se han entregado ya.
   const pendientes = rows.filter(r => r.stage.key === "listo" && !r.p.entregado);
-  const yaEntregados = rows.filter(r => r.p.entregado).length;
+  const entregados = rows.filter(r => r.p.entregado);
+  const yaEntregados = entregados.length;
   const activo = pedidoData && pedidoData.status === "activo";
+  const myPhone = (window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity() || {}).phone;
+  const aMi = entregados.filter(r => r.p.entregadoAPhone && r.p.entregadoAPhone === myPhone).length;
+  const aOtros = {};
+  entregados.forEach(r => {
+    if (r.p.entregadoAPhone !== myPhone) { const n = r.p.entregadoA || "otro logístico"; aOtros[n] = (aOtros[n] || 0) + 1; }
+  });
+  const otrosTxt = Object.entries(aOtros).map(([n, c]) => `${c} a ${n}`).join(", ");
   let html;
   if (activo) {
     html = `<div class="aux-route-pedido ok">📦 Pedido enviado — esperando que ${escRoute(routeListenerAux || "el auxiliar")} te entregue las muestras.</div>`;
   } else if (pendientes.length === 0) {
-    html = `<div class="aux-route-pedido">${yaEntregados > 0 ? "✅ Todo lo terminado ya te lo entregaron." : "Aún no hay pacientes terminados para pedir."}</div>`;
+    html = `<div class="aux-route-pedido">${yaEntregados > 0
+      ? `✅ Todo lo terminado ya se entregó: ${[aMi ? `${aMi} a ti` : "", otrosTxt].filter(Boolean).join(" · ") || `${yaEntregados} paciente${yaEntregados !== 1 ? "s" : ""}`}.`
+      : "Aún no hay pacientes terminados para pedir."}</div>`;
   } else {
     html = `<button type="button" id="auxRoutePedirBtn" class="aux-route-pedir">📦 Pedir muestras (${pendientes.length} listo${pendientes.length !== 1 ? "s" : ""} sin entregar)</button>`;
   }
