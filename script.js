@@ -2231,6 +2231,13 @@ const auxRouteActions = document.getElementById("auxRouteActions");
 const auxRouteNow = document.getElementById("auxRouteNow");
 const auxRouteNovedades = document.getElementById("auxRouteNovedades");
 const auxRouteTimeline = document.getElementById("auxRouteTimeline");
+const auxRouteTubos = document.getElementById("auxRouteTubos");
+const TUBO_COLOR = {
+  "Amarillo": ["🟡", "#e8b923"], "Lila": ["🟣", "#9b6fd6"], "Azul": ["🔵", "#3b82f6"], "Rojo": ["🔴", "#e5484d"],
+  "Verde": ["🟢", "#16a34a"], "Azul rey": ["👑", "#1e3a8a"], "Transparente": ["⚪", "#9ca3af"], "Orina": ["💧", "#f97316"],
+  "Orina 24h": ["🕐", "#84cc16"], "Saliva": ["💦", "#67c9d6"], "Materia fecal": ["💩", "#8b5e3c"], "Laminas": ["🩸", "#e07a9e"],
+  "Hisopo nasal": ["👃", "#94a3b8"],
+};
 let stopPedidoListener = null;
 let pedidoData = null;
 const avisosEnviados = {};   // pacienteId -> hora en que se avisó
@@ -2409,6 +2416,7 @@ function renderRouteModal() {
   const tl = buildTimeline(rows);
   renderRouteNow(rows, tl);
   renderRouteNovedades(rows);
+  renderRouteTubos(rows);
   renderRouteTimeline(rows, tl);
   auxRouteList.innerHTML = rows.map((r, i) => {
     const p = r.p;
@@ -2553,28 +2561,35 @@ function renderRouteTimeline(rows, tl) {
     auxRouteTimeline.innerHTML = '<p class="card-hint" style="text-align:center;">La gráfica aparece cuando marque el primer arribo.</p>';
     return;
   }
-  const allSegs = tl.bars.flatMap(b => b.segs).concat(tl.enCamino ? [tl.enCamino.open] : []);
-  const t0 = Math.min(...allSegs.map(s => s.s)) - 3;
-  const t1 = Math.max(tl.nowM, ...allSegs.map(s => s.e)) + 3;
-  const span = Math.max(10, t1 - t0);
-  const pct = (m) => ((m - t0) / span) * 100;
-  const segHtml = (s) => {
-    const f = FASES.find(x => x.key === s.key);
-    const w = Math.max(0.8, pct(s.e) - pct(s.s));
-    return `<span class="tl-seg${s.open ? " open" : ""}" style="left:${pct(s.s).toFixed(2)}%;width:${w.toFixed(2)}%;background:${f.color}" title="${f.label}: ${fmtMin(s.e - s.s)}"></span>`;
-  };
-  // eje de horas
-  const step = span > 240 ? 60 : span > 120 ? 30 : 15;
-  let ticks = "";
-  for (let m = Math.ceil(t0 / step) * step; m <= t1; m += step) {
-    ticks += `<span class="tl-tick" style="left:${pct(m).toFixed(2)}%"><i></i>${minToClock(m).replace(":00 ", " ").replace(" AM", "a").replace(" PM", "p")}</span>`;
-  }
-  const rowsHtml = tl.bars.map((b, i) => {
-    const total = b.segs.reduce((s, x) => s + (x.key === "viaje" ? 0 : x.e - x.s), 0);
-    return `<div class="tl-row"><div class="tl-label"><b>${i + 1}.</b> ${escRoute(shortName(b.v.r.p.nombre))}<small>${fmtMin(total)} en el paciente</small></div>
-      <div class="tl-track">${b.segs.map(segHtml).join("")}</div></div>`;
-  }).join("") + (tl.enCamino ? `<div class="tl-row"><div class="tl-label"><b>→</b> ${escRoute(shortName(tl.enCamino.hacia.p.nombre))}<small>en camino</small></div>
-      <div class="tl-track">${segHtml(tl.enCamino.open)}</div></div>` : "");
+  const clock = (m) => (m === null || m === undefined) ? "—" : minToClock(m);
+  const cards = tl.bars.map((b, i) => {
+    const v = b.v, p = v.r.p;
+    const get = (k) => b.segs.find(x => x.key === k);
+    const viaje = get("viaje");
+    const phases = ["entrada", "atencion", "cierre"].map(k => get(k)).filter(Boolean);
+    const total = phases.reduce((sum, x) => sum + (x.e - x.s), 0);
+    const barHtml = phases.length
+      ? phases.map(x => {
+          const f = FASES.find(y => y.key === x.key); const m = x.e - x.s;
+          return `<span class="pc-seg${x.open ? " open" : ""}" style="flex:${Math.max(m, 2)} 1 0;background:${f.color}" title="${f.label}"><b>${m}</b><small>min</small></span>`;
+        }).join("")
+      : `<span class="pc-seg" style="flex:1;background:#64748b"><b>0</b><small>min</small></span>`;
+    const cell = (icon, label, val, color) => `<div class="pc-cell" style="border-top-color:${color}"><span class="pc-cell-l">${icon} ${label}</span><span class="pc-cell-t">${clock(val)}</span></div>`;
+    return `<div class="pc">
+      <div class="pc-head"><span class="pc-num">${i + 1}</span><span class="pc-name">${escRoute(p.nombre || "(sin nombre)")}</span><span class="pc-cita">${escRoute(p.hora || "")}</span></div>
+      ${viaje ? `<div class="pc-viaje">🏍️ Viaje <b>${viaje.e - viaje.s} min</b> · salió a las ${clock(viaje.s)}</div>` : ""}
+      <div class="pc-bar">${barHtml}</div>
+      <div class="pc-grid">
+        ${cell("📍", "Arribo", v.a, FASES[1].color)}
+        ${cell("🚪", "Paciente", v.b, FASES[2].color)}
+        ${cell("🩸", "Toma", v.c, FASES[3].color)}
+        ${cell("🚶", "Salida", v.d, "#64748b")}
+      </div>
+      <div class="pc-total">⏱️ En el paciente: <b>${fmtMin(total)}</b>${phases.some(x => x.open) ? " · en curso" : ""}</div>
+    </div>`;
+  }).join("") + (tl.enCamino ? `<div class="pc pc-camino">
+      <div class="pc-head"><span class="pc-num">→</span><span class="pc-name">${escRoute(tl.enCamino.hacia.p.nombre || "")}</span><span class="pc-cita">${escRoute(tl.enCamino.hacia.p.hora || "")}</span></div>
+      <div class="pc-viaje">🏍️ En camino desde las <b>${clock(tl.enCamino.open.s)}</b> · lleva <b>${tl.enCamino.open.e - tl.enCamino.open.s} min</b></div></div>` : "");
 
   // dona: en qué se va el tiempo
   const tot = FASES.reduce((s, f) => s + tl.totals[f.key], 0) || 1;
@@ -2587,17 +2602,46 @@ function renderRouteTimeline(rows, tl) {
   const legend = FASES.map(f => `<div class="don-leg"><i style="background:${f.color}"></i><span>${f.icon} ${f.label}</span><b>${fmtMin(tl.totals[f.key])} · ${Math.round(tl.totals[f.key] / tot * 100)}%</b></div>`).join("");
 
   auxRouteTimeline.innerHTML = `
-    <div class="tl-box">
-      <div class="tl-title">📊 Línea de tiempo del día</div>
-      <div class="tl-axis">${ticks}</div>
-      ${rowsHtml}
-      <div class="tl-legend">${FASES.map(f => `<span><i style="background:${f.color}"></i>${f.label}</span>`).join("")}</div>
-    </div>
+    <div class="tl-title" style="margin:6px 2px;">📊 Paciente por paciente</div>
+    <div class="pc-list">${cards}</div>
+    <div class="tl-legend">${FASES.map(f => `<span><i style="background:${f.color}"></i>${f.label}</span>`).join("")}</div>
     <div class="tl-box don-box">
       <div class="tl-title">🍩 ¿En qué se va el tiempo?</div>
       <div class="don-wrap"><svg viewBox="0 0 42 42" class="don-svg" role="img" aria-label="Distribución del tiempo">${arcs}<text x="21" y="21.8" text-anchor="middle" class="don-center">${fmtMin(tot)}</text></svg>
       <div class="don-legend">${legend}</div></div>
     </div>`;
+}
+
+// Tubos de los pacientes terminados, agrupados por quién los tiene:
+// cada logístico que los recibió, o todavía el auxiliar.
+function renderRouteTubos(rows) {
+  const myPhone = (window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity() || {}).phone;
+  const groups = new Map();
+  const grp = (id, titulo, cls, orden) => { if (!groups.has(id)) groups.set(id, { titulo, cls, orden, tubos: {}, pacientes: 0, sinDetalle: 0 }); return groups.get(id); };
+  rows.filter(r => r.stage.key === "listo").forEach(r => {
+    const p = r.p;
+    let g;
+    if (!p.entregado) g = grp("aux", `${routeListenerAux || "Auxiliar"} · aún los tiene`, "wait", 3);
+    else if (p.entregadoAPhone && p.entregadoAPhone === myPhone) g = grp("yo", "Entregados a ti", "mine", 1);
+    else g = grp("l_" + (p.entregadoAPhone || p.entregadoA || "x"), p.entregadoA ? `Entregados a ${p.entregadoA}` : "Entregados (logístico sin registrar)", "other", 2);
+    g.pacientes++;
+    const keys = Object.keys(p.tubos || {});
+    if (keys.length) keys.forEach(k => { g.tubos[k] = (g.tubos[k] || 0) + p.tubos[k]; });
+    else if (p.tubosTotal > 0) g.sinDetalle += p.tubosTotal;
+  });
+  if (!groups.size) { auxRouteTubos.innerHTML = ""; return; }
+  const orden = Object.keys(TUBO_COLOR);
+  const html = [...groups.values()].sort((a, b) => a.orden - b.orden).map(g => {
+    const total = Object.values(g.tubos).reduce((s, n) => s + n, 0) + g.sinDetalle;
+    const chips = Object.keys(g.tubos).sort((a, b) => orden.indexOf(a) - orden.indexOf(b)).map(k => {
+      const [emo, col] = TUBO_COLOR[k] || ["🧪", "#94a3b8"];
+      return `<div class="tb-chip" style="border-color:${col}"><span class="tb-dot" style="background:${col}"></span><span class="tb-name">${emo} ${escRoute(k)}</span><b class="tb-n">${g.tubos[k]}</b></div>`;
+    }).join("") + (g.sinDetalle ? `<div class="tb-chip"><span class="tb-dot" style="background:#94a3b8"></span><span class="tb-name">🧪 Sin detalle de color</span><b class="tb-n">${g.sinDetalle}</b></div>` : "");
+    return `<div class="tb-group ${g.cls}">
+      <div class="tb-head"><span class="tb-title">${escRoute(g.titulo)}</span><span class="tb-total"><b>${total}</b> tubo${total !== 1 ? "s" : ""} · ${g.pacientes} paciente${g.pacientes !== 1 ? "s" : ""}</span></div>
+      <div class="tb-grid">${chips || '<span class="card-hint">Sin tubos registrados</span>'}</div></div>`;
+  }).join("");
+  auxRouteTubos.innerHTML = `<div class="tl-title" style="margin:6px 2px;">🧪 Tubos de los pacientes terminados</div>${html}`;
 }
 
 function renderRouteActions(rows) {

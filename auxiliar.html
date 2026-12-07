@@ -1358,6 +1358,8 @@
           novedades: (p.novedades || "").trim(),
           tomaTipo: p.tomaTipo || "",
           grupoId: p.grupoId || "",
+          tubos: p.estado === "cancelado" ? {} : Object.fromEntries(
+            TUBOS_AUX.filter(tb => tb.esTubo !== false && (p.tubos && p.tubos[tb.key] > 0)).map(tb => [tb.key, p.tubos[tb.key]])),
           entregado: !!p.entregadoLogistico,
           entregadoA: p.entregadoLogisticoNombre || "",
           entregadoAPhone: p.entregadoLogisticoPhone || "",

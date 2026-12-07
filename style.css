@@ -3233,3 +3233,37 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
 .don-legend{display:flex;flex-direction:column;gap:6px;}
 .don-leg{display:grid;grid-template-columns:12px 1fr;gap:6px;font-size:11.5px;align-items:center;}
 .don-leg b{grid-column:2;font-weight:700;opacity:.85;}
+
+/* Tubos por entrega */
+.tb-group{margin:8px 0;padding:10px 12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--text) 14%,transparent);}
+.tb-group.mine{border-color:#10b981;background:color-mix(in srgb,#10b981 9%,transparent);}
+.tb-group.other{border-color:color-mix(in srgb,#4f9dff 55%,transparent);background:color-mix(in srgb,#4f9dff 8%,transparent);}
+.tb-group.wait{border-color:color-mix(in srgb,#f5a524 55%,transparent);background:color-mix(in srgb,#f5a524 8%,transparent);}
+.tb-head{display:flex;flex-direction:column;gap:2px;margin-bottom:8px;}
+.tb-title{font-weight:800;font-size:13.5px;white-space:normal;word-break:break-word;}
+.tb-total{font-size:12px;opacity:.8;}
+.tb-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;}
+.tb-chip{display:grid;grid-template-columns:10px 1fr auto;gap:6px;align-items:center;padding:7px 9px;border-radius:10px;border:1.5px solid color-mix(in srgb,var(--text) 18%,transparent);font-size:12px;min-width:0;}
+.tb-dot{width:10px;height:10px;border-radius:50%;}
+.tb-name{white-space:normal;word-break:break-word;}
+.tb-n{font-size:15px;}
+
+/* Tarjetas paciente por paciente */
+.pc-list{display:flex;flex-direction:column;gap:10px;}
+.pc{padding:11px 12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--text) 14%,transparent);display:flex;flex-direction:column;gap:8px;}
+.pc-camino{border-style:dashed;border-color:#64748b;}
+.pc-head{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:start;}
+.pc-num{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:color-mix(in srgb,#4f9dff 25%,transparent);}
+.pc-name{font-weight:700;font-size:13.5px;white-space:normal;word-break:break-word;}
+.pc-cita{font-size:12px;opacity:.75;white-space:nowrap;}
+.pc-viaje{font-size:12px;padding:6px 9px;border-radius:9px;background:color-mix(in srgb,#64748b 20%,transparent);}
+.pc-bar{display:flex;height:34px;border-radius:9px;overflow:hidden;gap:2px;}
+.pc-seg{min-width:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,.45);}
+.pc-seg b{font-size:14px;}
+.pc-seg small{font-size:9px;opacity:.9;}
+.pc-seg.open{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.28) 0 6px,transparent 6px 12px)!important;animation:tlPulse 1.4s linear infinite;}
+.pc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.pc-cell{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border-radius:9px;border-top:3px solid;background:color-mix(in srgb,var(--text) 6%,transparent);min-width:0;}
+.pc-cell-l{font-size:10px;opacity:.75;white-space:nowrap;}
+.pc-cell-t{font-size:11.5px;font-weight:800;white-space:nowrap;}
+.pc-total{font-size:12px;text-align:center;opacity:.9;}
