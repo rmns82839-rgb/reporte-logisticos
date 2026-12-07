@@ -1852,6 +1852,14 @@
         const d = ch.doc.data();
         if (ch.type === "removed") { delete activeSignals[ch.doc.id]; return; }
         activeSignals[ch.doc.id] = d;
+        // Pedido de muestras cuando ya no queda nada por entregar: se cierra
+        // solo, sin molestar (así nunca se duplica una entrega).
+        if (d.kind === "pedido" && d.status === "activo" && currentPatients && currentPatients.length &&
+            pendingHandoffPatients(currentPatients).length === 0) {
+          setDoc(doc(db, "auxiliarHandoffs", ch.doc.id), { status: "atendido" }, { merge: true }).catch(() => {});
+          d.status = "atendido"; activeSignals[ch.doc.id] = d;
+          return;
+        }
         const key = ch.doc.id + "|" + (d.createdAt && d.createdAt.seconds || "") + "|" + d.status;
         if (d.status === "activo" && !signalsSeen.has(key) && !snap.metadata.fromCache) {
           signalsSeen.add(key);

@@ -2229,6 +2229,7 @@ const auxRouteSummary = document.getElementById("auxRouteSummary");
 const auxRouteList = document.getElementById("auxRouteList");
 const auxRouteActions = document.getElementById("auxRouteActions");
 const auxRouteNow = document.getElementById("auxRouteNow");
+const auxRouteHero = document.getElementById("auxRouteHero");
 const auxRouteNovedades = document.getElementById("auxRouteNovedades");
 const auxRouteTimeline = document.getElementById("auxRouteTimeline");
 const auxRouteTubos = document.getElementById("auxRouteTubos");
@@ -2398,22 +2399,10 @@ function renderRouteModal() {
     : `🟢 En vivo · recibido hace ${secs}s`;
 
   const { rows, remaining, hasEta } = routeAnalysis();
-  const total = rows.length;
-  const done = rows.filter(r => r.stage.key === "listo" || r.stage.key === "cancelado").length;
-  const tubesTotal = rows.reduce((s, r) => s + (r.tubes ? r.tubes.n : 0), 0);
-  const anyEst = rows.some(r => r.tubes && r.tubes.est);
-  const sample = etaModel ? etaModel.visits.length : 0;
-  auxRouteSummary.innerHTML = `
-    <div class="aux-route-stat"><b>${done}/${total}</b><span>pacientes listos</span></div>
-    <div class="aux-route-stat"><b>${anyEst ? "≈" : ""}${tubesTotal}</b><span>tubos en la ruta</span></div>
-    <div class="aux-route-stat"><b>${hasEta ? "≈" + Math.round(remaining) + " min" : "—"}</b><span>de atención por hacer</span></div>
-    <div class="aux-route-stat"><b>${hasEta ? minToClock(nowMinutesLocal() + remaining) : "—"}</b><span>termina aprox.</span></div>
-    <p class="aux-route-note">${hasEta
-      ? `Estimado con ${sample} visitas pasadas de este auxiliar según los tubos de cada paciente. Solo cuenta el tiempo en el paciente, no el desplazamiento.`
-      : "Sin historial suficiente todavía para estimar tiempos."}</p>`;
-
-  renderRouteActions(rows);
   const tl = buildTimeline(rows);
+  renderRouteHero(rows, tl);
+  renderRouteTiempos(rows, remaining, hasEta);
+  renderRouteActions(rows);
   renderRouteNow(rows, tl);
   renderRouteNovedades(rows);
   renderRouteTubos(rows);
@@ -2644,12 +2633,96 @@ function renderRouteTubos(rows) {
   auxRouteTubos.innerHTML = `<div class="tl-title" style="margin:6px 2px;">🧪 Tubos de los pacientes terminados</div>${html}`;
 }
 
+const STAGE_COLOR = { listo: "#10b981", cancelado: "#ef4444", toma: "#8b5cf6", paciente: "#4f9dff", arribo: "#f5a524", pendiente: "#64748b" };
+
+// Lo PRIMERO que ve el logístico: progreso grande en tiempo real.
+function renderRouteHero(rows, tl) {
+  const total = rows.length || 1;
+  const n = (k) => rows.filter(r => r.stage.key === k).length;
+  const listo = n("listo"), cancel = n("cancelado");
+  const enCurso = rows.filter(r => ["arribo", "paciente", "toma"].includes(r.stage.key)).length;
+  const pend = n("pendiente");
+  const done = listo + cancel;
+  const pct = Math.round(done / total * 100);
+  const R = 15.9155;
+  const share = (x) => x / total * 100;
+  let acc = 0;
+  const arc = (x, color) => {
+    const sh = share(x); if (sh <= 0) return "";
+    const el = `<circle r="${R}" cx="21" cy="21" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="butt" stroke-dasharray="${sh.toFixed(2)} ${(100 - sh).toFixed(2)}" stroke-dashoffset="${(25 - acc).toFixed(2)}"/>`;
+    acc += sh; return el;
+  };
+  const ring = `<svg viewBox="0 0 42 42" class="hero-ring" role="img" aria-label="Progreso de la ruta">
+      <circle r="${R}" cx="21" cy="21" fill="none" stroke="rgba(148,163,184,.22)" stroke-width="5"/>
+      ${arc(listo, STAGE_COLOR.listo)}${arc(cancel, STAGE_COLOR.cancelado)}${arc(enCurso, STAGE_COLOR.paciente)}
+      <text x="21" y="20.5" text-anchor="middle" class="hero-big">${done}/${rows.length}</text>
+      <text x="21" y="26" text-anchor="middle" class="hero-small">${pct}% de la ruta</text></svg>`;
+  const first = tl.vis[0], last = tl.vis[tl.vis.length - 1];
+  const todos = rows.length > 0 && done === rows.length;
+  let tiempoTxt = "⏳ Aún no empieza";
+  if (first) {
+    const fin = todos && last && last.d !== null ? last.d : tl.nowM;
+    tiempoTxt = `${todos ? "🏁 Terminó" : "🕒 Lleva"} <b>${fmtMin(Math.max(0, fin - first.a))}</b> en ruta · desde ${minToClock(first.a)}`;
+  }
+  const pill = (icon, label, cnt, color) => `<div class="hero-pill" style="border-color:${color}"><i style="background:${color}"></i><span>${icon} ${label}</span><b>${cnt}</b></div>`;
+  const seg = rows.map((r, i) => `<span class="hero-seg${["arribo", "paciente", "toma"].includes(r.stage.key) ? " live" : ""}" style="background:${STAGE_COLOR[r.stage.key]}" title="${escRoute(r.p.nombre || "")} — ${r.stage.label}">${i + 1}</span>`).join("");
+  const live = rows.find(r => ["arribo", "paciente", "toma"].includes(r.stage.key));
+  auxRouteHero.innerHTML = `
+    <div class="hero-main">${ring}
+      <div class="hero-pills">
+        ${pill("✅", "Terminados", listo, STAGE_COLOR.listo)}
+        ${pill(live ? live.stage.icon : "🏃", "En curso", enCurso, STAGE_COLOR.paciente)}
+        ${pill("⏳", "Pendientes", pend, STAGE_COLOR.pendiente)}
+        ${pill("❌", "Cancelados", cancel, STAGE_COLOR.cancelado)}
+      </div>
+    </div>
+    <div class="hero-bar">${seg}</div>
+    <div class="hero-time">${tiempoTxt}</div>`;
+}
+
+// Estimado por la app vs real vs promedio, con colores.
+function renderRouteTiempos(rows, remaining, hasEta) {
+  const T = (l) => { const v = timeLabelToMinutes(l); return v === null ? null : v; };
+  let realDone = 0, estSame = 0, nDone = 0, estTotal = 0, anyEst = false;
+  rows.forEach(r => {
+    if (r.stage.key === "cancelado") return;
+    const tubes = r.tubes ? r.tubes.n : null;
+    const est = estimateMinutes(tubes);
+    if (est) { estTotal += est.min; anyEst = true; }
+    if (r.stage.key === "listo") {
+      const a = T(r.p.arriboSitio), d = T(r.p.horaSalida);
+      if (a !== null && d !== null && d >= a) {
+        realDone += d - a; nDone++;
+        if (est) estSame += est.min;
+      }
+    }
+  });
+  const pendientes = rows.filter(r => !["listo", "cancelado"].includes(r.stage.key)).length;
+  const histAvg = etaModel ? etaModel.visits.reduce((s, h) => s + h.duracionTotalMin, 0) / etaModel.visits.length : null;
+  const avgHoy = nDone ? realDone / nDone : null;
+  const diff = nDone && estSame ? realDone - estSame : null;
+  // verde: igual o más rápido · ámbar: hasta 20 % más lento · rojo: más
+  const tone = (real, ref) => real === null || ref === null || !ref ? "info" : real <= ref * 1.02 ? "ok" : real <= ref * 1.2 ? "warn" : "bad";
+  const card = (cls, icon, label, big, sub) => `<div class="tm-card ${cls}"><span class="tm-l">${icon} ${label}</span><b class="tm-v">${big}</b><span class="tm-s">${sub || "&nbsp;"}</span></div>`;
+  const allDone = rows.length > 0 && pendientes === 0;
+  const last = rows.map(r => T(r.p.horaSalida)).filter(v => v !== null).sort((a, b) => b - a)[0];
+  const termina = allDone ? (last !== undefined ? `Terminó ${minToClock(last)}` : "Terminó") : (hasEta ? minToClock(nowMinutesLocal() + remaining) : "—");
+  auxRouteSummary.innerHTML = `
+    ${card("info", "⏱️", "Estimado por la app", anyEst ? `≈${Math.round(estTotal)} min` : "—", anyEst ? "toda la ruta, según tubos" : "sin historial aún")}
+    ${card(tone(realDone, estSame || null), "✅", "Real (ya hecho)", nDone ? `${Math.round(realDone)} min` : "0 min", nDone ? `${nDone} paciente${nDone !== 1 ? "s" : ""} terminado${nDone !== 1 ? "s" : ""}` : "nada terminado")}
+    ${card(diff === null ? "info" : tone(realDone, estSame), diff !== null && diff <= 0 ? "🟢" : "🔴", "Real vs estimado", diff === null ? "—" : `${diff > 0 ? "+" : ""}${Math.round(diff)} min`, diff === null ? "" : diff <= 0 ? "más rápido que lo estimado" : "más lento que lo estimado")}
+    ${card(pendientes === 0 ? "ok" : "info", "⏳", "Por hacer", pendientes === 0 ? "0 min" : (hasEta ? `≈${Math.round(remaining)} min` : "—"), pendientes === 0 ? "ruta completa" : `${pendientes} paciente${pendientes !== 1 ? "s" : ""} por atender`)}
+    ${card(allDone ? "ok" : "info", "🏁", allDone ? "Finalizó" : "Termina aprox.", termina.replace("Terminó ", ""), allDone ? "hora de la última salida" : "")}
+    ${card(avgHoy !== null && histAvg ? tone(avgHoy, histAvg) : "info", "📈", "Promedio por paciente", avgHoy !== null ? `${Math.round(avgHoy)} min hoy` : "—", histAvg ? `histórico: ${Math.round(histAvg)} min` : "sin histórico")}
+    <p class="aux-route-note">${anyEst ? `Estimado con ${etaModel.visits.length} visitas pasadas de este auxiliar según los tubos de cada paciente. Solo cuenta el tiempo en el paciente (arribo → salida), no el desplazamiento. 🟢 igual o más rápido · 🟠 hasta 20 % más lento · 🔴 más lento.` : "Sin historial suficiente todavía para estimar tiempos."}</p>`;
+}
+
 function renderRouteActions(rows) {
   // Solo se pueden pedir muestras de pacientes terminados que NO se han entregado ya.
   const pendientes = rows.filter(r => r.stage.key === "listo" && !r.p.entregado);
   const entregados = rows.filter(r => r.p.entregado);
   const yaEntregados = entregados.length;
-  const activo = pedidoData && pedidoData.status === "activo";
+  const activo = pedidoData && pedidoData.status === "activo" && pendientes.length > 0;
   const myPhone = (window.ReporteSync.getMyIdentity && window.ReporteSync.getMyIdentity() || {}).phone;
   const aMi = entregados.filter(r => r.p.entregadoAPhone && r.p.entregadoAPhone === myPhone).length;
   const aOtros = {};
