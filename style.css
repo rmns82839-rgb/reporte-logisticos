@@ -3293,3 +3293,13 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
 .tm-l{font-size:11px;font-weight:700;opacity:.85;white-space:normal;}
 .tm-v{font-size:19px;font-weight:900;white-space:normal;word-break:break-word;}
 .tm-s{font-size:10.5px;opacity:.75;white-space:normal;}
+
+/* v164: hero simétrico, sin desbordes */
+.aux-route-hero{box-sizing:border-box;width:100%;overflow:hidden;}
+.hero-main{display:flex;flex-direction:column;align-items:center;gap:14px;}
+.hero-ring{width:min(210px,62vw);height:min(210px,62vw);}
+.hero-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;}
+.hero-pill{box-sizing:border-box;min-width:0;display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12.5px;white-space:nowrap;}
+.hero-pill i{flex:0 0 10px;}
+.hero-pill span{flex:1 1 auto;min-width:0;white-space:nowrap;}
+.hero-pill b{flex:0 0 auto;margin-left:auto;font-size:17px;}

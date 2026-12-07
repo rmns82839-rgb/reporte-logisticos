@@ -1,4 +1,4 @@
-const CACHE_NAME = "reporte-logisticos-v163";
+const CACHE_NAME = "reporte-logisticos-v164";
 const ASSETS = [
   "./",
   "./index.html",
