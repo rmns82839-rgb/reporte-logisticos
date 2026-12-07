@@ -3303,3 +3303,20 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
 .hero-pill i{flex:0 0 10px;}
 .hero-pill span{flex:1 1 auto;min-width:0;white-space:nowrap;}
 .hero-pill b{flex:0 0 auto;margin-left:auto;font-size:17px;}
+
+/* v165: pills verticales + "ahora" dentro del recuadro */
+.hero-pill{flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:8px 6px;text-align:center;}
+.hero-pill i{display:none;}
+.hero-pill b{margin:0;font-size:24px;line-height:1.1;}
+.hero-pill span{flex:none;font-size:12.5px;white-space:normal;}
+.hero-now:empty{display:none;}
+.hero-now{border-radius:14px;padding:12px;background:rgba(16,185,129,.12);border:1.5px solid rgba(16,185,129,.55);}
+.hero-now .now-title{font-size:12px;font-weight:800;letter-spacing:.04em;opacity:.85;margin-bottom:4px;}
+.hero-now .now-text{font-size:15px;line-height:1.35;}
+.stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;}
+.st{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;border-radius:10px;text-align:center;background:rgba(148,163,184,.12);border:1.5px solid rgba(148,163,184,.3);opacity:.6;}
+.st .st-ic{font-size:20px;line-height:1;}
+.st .st-lb{font-size:11px;font-weight:700;line-height:1.15;}
+.st .st-tm{font-size:11px;opacity:.85;}
+.st.done{opacity:1;background:rgba(16,185,129,.22);border-color:#10b981;}
+.st.cur{opacity:1;background:rgba(79,157,255,.25);border-color:#4f9dff;animation:tlPulse 1.4s linear infinite;}

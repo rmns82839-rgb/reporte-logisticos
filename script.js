@@ -2517,7 +2517,15 @@ function renderRouteNow(rows, tl) {
       : activo.stage.key === "paciente"
         ? `🚪 Con el paciente desde las <b>${escRoute(p.arriboPaciente)}</b>${el(p.arriboPaciente)}`
         : `🩸 Muestra tomada a las <b>${escRoute(p.horaToma)}</b> — cerrando la visita${el(p.horaToma)}`;
-    html = `<div class="now-title">AHORA · ${escRoute(shortName(p.nombre))}</div><div class="now-text">${txt}</div>`;
+    const cur = { arribo: 0, paciente: 1, toma: 2 }[activo.stage.key];
+    const pasos = [
+      ["📍", "Llegó al sitio", p.arriboSitio],
+      ["🚪", "Con el paciente", p.arriboPaciente],
+      ["🩸", "Tomó la muestra", p.horaToma],
+      ["✅", "Saliendo", p.horaSalida]
+    ];
+    const stepper = pasos.map((x, i) => `<div class="st ${i < cur ? "done" : i === cur ? "cur" : "next"}"><span class="st-ic">${i < cur ? "✔" : x[0]}</span><span class="st-lb">${x[1]}</span><span class="st-tm">${x[2] ? escRoute(x[2]) : "—"}</span></div>`).join("");
+    html = `<div class="now-title">🔴 AHORA · ${escRoute(shortName(p.nombre))}</div><div class="now-text">${txt}</div><div class="stepper">${stepper}</div>`;
   } else if (tl.enCamino) {
     const e = tl.enCamino, p = e.hacia.p;
     const eta = avgViaje !== null ? Math.max(0, Math.round(e.desde + avgViaje - nowM)) : null;
@@ -2535,7 +2543,9 @@ function renderRouteNow(rows, tl) {
   } else {
     html = `<div class="now-title">AHORA</div><div class="now-text">⏳ Aún no ha llegado al primer paciente.</div>`;
   }
-  auxRouteNow.innerHTML = html;
+  const heroNow = document.getElementById("heroNow");
+  if (heroNow) { heroNow.innerHTML = html; auxRouteNow.innerHTML = ""; auxRouteNow.style.display = "none"; }
+  else { auxRouteNow.style.display = ""; auxRouteNow.innerHTML = html; }
 }
 
 function renderRouteNovedades(rows) {
@@ -2664,7 +2674,7 @@ function renderRouteHero(rows, tl) {
     const fin = todos && last && last.d !== null ? last.d : tl.nowM;
     tiempoTxt = `${todos ? "🏁 Terminó" : "🕒 Lleva"} <b>${fmtMin(Math.max(0, fin - first.a))}</b> en ruta · desde ${minToClock(first.a)}`;
   }
-  const pill = (icon, label, cnt, color) => `<div class="hero-pill" style="border-color:${color}"><i style="background:${color}"></i><span>${icon} ${label}</span><b>${cnt}</b></div>`;
+  const pill = (icon, label, cnt, color) => `<div class="hero-pill" style="border-color:${color}"><i style="background:${color}"></i><b>${cnt}</b><span>${icon} ${label}</span></div>`;
   const seg = rows.map((r, i) => `<span class="hero-seg${["arribo", "paciente", "toma"].includes(r.stage.key) ? " live" : ""}" style="background:${STAGE_COLOR[r.stage.key]}" title="${escRoute(r.p.nombre || "")} — ${r.stage.label}">${i + 1}</span>`).join("");
   const live = rows.find(r => ["arribo", "paciente", "toma"].includes(r.stage.key));
   auxRouteHero.innerHTML = `
@@ -2677,7 +2687,8 @@ function renderRouteHero(rows, tl) {
       </div>
     </div>
     <div class="hero-bar">${seg}</div>
-    <div class="hero-time">${tiempoTxt}</div>`;
+    <div class="hero-time">${tiempoTxt}</div>
+    <div id="heroNow" class="hero-now"></div>`;
 }
 
 // Estimado por la app vs real vs promedio, con colores.
