@@ -3709,6 +3709,8 @@
       if (!p) return;
       p.novedades = patientNovedades.value;
       persistOpenPatient();
+      // Publica al logístico en vivo (renderDaySummary -> pushAuxiliarStatus).
+      try { renderDaySummary(currentPatients); } catch (e) { console.warn("[novedades live]", e); }
     }, 700);
   });
 
@@ -3717,6 +3719,7 @@
     if (!p) return;
     p.novedades = patientNovedades.value;
     persistOpenPatient();
+    try { renderDaySummary(currentPatients); } catch (e) {}
   });
 
   function openPatientCard(patient) {
