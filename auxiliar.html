@@ -399,6 +399,7 @@
     </div>
     <div id="patientPrePostBanner" class="prepost-banner" hidden></div>
     <div id="patientEspecialBox" hidden></div>
+    <div id="patientMergeBox" class="merge-box" hidden></div>
     <p id="patientCardAddress" class="patient-card-address"></p>
     <div id="patientLinkBanner" class="patient-link-banner" hidden></div>
     <button id="patientLinkBtn" type="button" class="ghost-btn" style="margin-bottom:10px;">🔗 Vincular con otro paciente (mismo domicilio)</button>
@@ -1049,6 +1050,10 @@
         resultado.push(p);
         return;
       }
+      // Guarda copias de las filas originales para poder volver a separarlas.
+      const snap = (x) => { const c = JSON.parse(JSON.stringify(x)); delete c.mergedParts; return c; };
+      if (!existente.mergedParts) existente.mergedParts = [snap(existente)];
+      existente.mergedParts.push(snap(p));
       existente.solicitud = [existente.solicitud, p.solicitud].filter(Boolean).join(" ");
       existente.examenes = [...existente.examenes, ...p.examenes];
       existente.valorCobro = (existente.valorCobro || 0) + (p.valorCobro || 0);
@@ -3346,6 +3351,7 @@
       ppBanner.hidden = true;
     }
     patientValorBadge.textContent = `$${valorFinal.toLocaleString("es-CO")}`;
+    try { renderMergeBox(p); } catch (e) { console.warn("[merge box]", e); }
 
     const mates = getGroupMates(p);
     if (mates.length > 0) {
@@ -3730,6 +3736,66 @@
     const card = patientCardModal.querySelector(".modal-card");
     if (card) card.scrollTop = 0;
   }
+  // ---- Aviso de "la app unió estas filas" + separar ----
+  let mergeSelecting = false;
+  function renderMergeBox(p) {
+    const box = document.getElementById("patientMergeBox");
+    const parts = p.mergedParts;
+    if (!parts || parts.length < 2) { box.hidden = true; box.innerHTML = ""; mergeSelecting = false; return; }
+    box.hidden = false;
+    const lista = parts.map(x => escapeHtmlAux(String(x.solicitud || "—").trim())).join(" · ");
+    let html = `<div class="merge-line">🔗 La app unió <strong>${parts.length}</strong> filas de este paciente (${lista}).
+      <button type="button" class="ghost-btn merge-toggle" id="mergeToggleBtn">${mergeSelecting ? "Cancelar" : "Separar…"}</button></div>`;
+    if (mergeSelecting) {
+      html += `<div class="merge-parts">` + parts.map((x, i) => `
+        <label class="merge-part"><input type="checkbox" class="merge-chk" value="${escapeHtmlAux(x.id)}" ${i > 0 ? "checked" : ""}>
+          <span><strong>N° ${escapeHtmlAux(String(x.solicitud || "—").trim())}</strong> · ${escapeHtmlAux(x.horaCita || "")}<br>
+          <small>${escapeHtmlAux((x.examenes || []).join(" // ").slice(0, 90))}</small></span></label>`).join("") + `</div>
+        <div class="merge-hint">Las marcadas pasan a tarjeta aparte; las demás se quedan unidas aquí. Los tiempos ya anotados se quedan en esta tarjeta.</div>
+        <div class="merge-actions"><button type="button" class="ghost-btn" id="mergeApplyBtn">✂️ Separar marcadas</button>
+        <button type="button" class="ghost-btn" id="mergeAllBtn">✂️ Separar todas</button></div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  function splitMerged(p, sepIds) {
+    const parts = p.mergedParts || [];
+    let S = parts.filter(x => sepIds.includes(x.id));
+    let R = parts.filter(x => !sepIds.includes(x.id));
+    if (!S.length) return false;
+    if (!R.length) { R = [parts[0]]; S = parts.slice(1); }
+    const copia = (x) => { const c = JSON.parse(JSON.stringify(x)); delete c.mergedParts; return c; };
+    const nuevos = S.map(copia);
+    p.solicitud = R.map(x => x.solicitud).filter(Boolean).join(" ");
+    p.examenes = R.reduce((a, x) => a.concat(x.examenes || []), []);
+    p.valorCobro = R.reduce((s, x) => s + (x.valorCobro || 0), 0);
+    p.id = R.map(x => x.id).join("_");
+    if (R.length > 1) p.mergedParts = R; else delete p.mergedParts;
+    const idx = currentPatients.indexOf(p);
+    currentPatients.splice(idx + 1, 0, ...nuevos);
+    openPatientId = p.id;
+    mergeSelecting = false;
+    savePatients(currentPatients);
+    renderPatientsList(currentPatients);
+    renderPatientCard();
+    showToast(`✂️ Separé ${nuevos.length} tarjeta${nuevos.length !== 1 ? "s" : ""}`, 2500);
+    return true;
+  }
+
+  document.addEventListener("click", (ev) => {
+    const t = ev.target.closest && ev.target.closest("#mergeToggleBtn, #mergeApplyBtn, #mergeAllBtn");
+    if (!t) return;
+    const p = getOpenPatient();
+    if (!p || !p.mergedParts) return;
+    if (t.id === "mergeToggleBtn") { mergeSelecting = !mergeSelecting; renderMergeBox(p); return; }
+    const box = document.getElementById("patientMergeBox");
+    const ids = t.id === "mergeAllBtn"
+      ? p.mergedParts.map(x => x.id)
+      : Array.from(box.querySelectorAll(".merge-chk:checked")).map(i => i.value);
+    if (!ids.length) { showToast("Marca al menos una para separar", 2200); return; }
+    splitMerged(p, ids);
+  });
+
   function closePatientCard() {
     patientCardModal.hidden = true;
     openPatientId = null;
