@@ -7,7 +7,7 @@ export const POST_WINDOW_MIN = 15;
 
 export function esExamenDobleToma(examenes) {
   const texto = (examenes || []).join(" ").toUpperCase();
-  return /PRE\s*Y?\s*POST|POST\s*[\s-]?\s*CARGA|POSCARGA|POS\s*PRANDIAL|POSPRANDIAL|2\s*TOMAS?\s*POST/.test(texto);
+  return /PRE\s*Y?\s*POST|POST\s*[\s-]?\s*CARGA|POSCARGA|POS\s*PRANDIAL|POSPRANDIAL|2\s*TOMAS?\s*POST|TOMA\s+(DE\s+)?(LA\s+)?MUESTRAS?\s+(PRE|POST)\b|\b(PRE|POST)\s*[-:]?\s*(TOMA|MUESTRA)\b/.test(texto);
 }
 
 export function labelToMin(label) {
