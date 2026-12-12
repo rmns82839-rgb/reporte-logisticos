@@ -3738,12 +3738,37 @@
   }
   // ---- Aviso de "la app unió estas filas" + separar ----
   let mergeSelecting = false;
+  let mergeStep = 0;          // 0 = eligiendo, 1 = primera confirmación, 2 = segunda
+  let mergePendingIds = [];
+  function mergeYaIniciado(p) {
+    return !!(p.arriboSitio || p.arriboPaciente || p.horaToma || p.horaSalida ||
+      p.entregadoLogistico || (p.estado && p.estado !== "pendiente"));
+  }
   function renderMergeBox(p) {
     const box = document.getElementById("patientMergeBox");
     const parts = p.mergedParts;
-    if (!parts || parts.length < 2) { box.hidden = true; box.innerHTML = ""; mergeSelecting = false; return; }
+    if (!parts || parts.length < 2) { box.hidden = true; box.innerHTML = ""; mergeSelecting = false; mergeStep = 0; return; }
     box.hidden = false;
     const lista = parts.map(x => escapeHtmlAux(String(x.solicitud || "—").trim())).join(" · ");
+    if (mergeYaIniciado(p)) {
+      mergeSelecting = false; mergeStep = 0;
+      box.innerHTML = `<div class="merge-line">🔗 La app unió <strong>${parts.length}</strong> filas de este paciente (${lista}).</div>
+        <div class="merge-hint">🔒 Ya tiene tiempos o avance marcados, por eso ya no se puede separar.</div>`;
+      return;
+    }
+    if (mergeStep >= 1) {
+      const n = mergePendingIds.length;
+      box.innerHTML = `<div class="merge-line">🔗 La app unió <strong>${parts.length}</strong> filas (${lista}).</div>
+        <div class="merge-confirm ${mergeStep === 2 ? "last" : ""}">
+          <strong>${mergeStep === 1 ? "¿Seguro que quieres separar?" : "⚠️ Última confirmación"}</strong><br>
+          ${mergeStep === 1
+            ? `Se van a separar <b>${n}</b> fila${n !== 1 ? "s" : ""} en tarjeta${n !== 1 ? "s" : ""} aparte.`
+            : `Esto cambia tus tarjetas de hoy. ¿Confirmas que quieres separar ${n} fila${n !== 1 ? "s" : ""}?`}
+        </div>
+        <div class="merge-actions"><button type="button" class="ghost-btn" id="mergeNoBtn">↩ No, volver</button>
+        <button type="button" class="ghost-btn merge-yes" id="mergeYesBtn">${mergeStep === 1 ? "Sí, continuar" : "✅ Sí, separar ya"}</button></div>`;
+      return;
+    }
     let html = `<div class="merge-line">🔗 La app unió <strong>${parts.length}</strong> filas de este paciente (${lista}).
       <button type="button" class="ghost-btn merge-toggle" id="mergeToggleBtn">${mergeSelecting ? "Cancelar" : "Separar…"}</button></div>`;
     if (mergeSelecting) {
@@ -3760,6 +3785,7 @@
 
   function splitMerged(p, sepIds) {
     const parts = p.mergedParts || [];
+    if (mergeYaIniciado(p)) { showToast("Ya tiene tiempos marcados: no se puede separar", 3000); return false; }
     let S = parts.filter(x => sepIds.includes(x.id));
     let R = parts.filter(x => !sepIds.includes(x.id));
     if (!S.length) return false;
@@ -3774,7 +3800,7 @@
     const idx = currentPatients.indexOf(p);
     currentPatients.splice(idx + 1, 0, ...nuevos);
     openPatientId = p.id;
-    mergeSelecting = false;
+    mergeSelecting = false; mergeStep = 0; mergePendingIds = [];
     savePatients(currentPatients);
     renderPatientsList(currentPatients);
     renderPatientCard();
@@ -3783,21 +3809,31 @@
   }
 
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("#mergeToggleBtn, #mergeApplyBtn, #mergeAllBtn");
+    const t = ev.target.closest && ev.target.closest("#mergeToggleBtn, #mergeApplyBtn, #mergeAllBtn, #mergeNoBtn, #mergeYesBtn");
     if (!t) return;
     const p = getOpenPatient();
     if (!p || !p.mergedParts) return;
-    if (t.id === "mergeToggleBtn") { mergeSelecting = !mergeSelecting; renderMergeBox(p); return; }
+    if (mergeYaIniciado(p)) { renderMergeBox(p); return; }
+    if (t.id === "mergeToggleBtn") { mergeSelecting = !mergeSelecting; mergeStep = 0; renderMergeBox(p); return; }
+    if (t.id === "mergeNoBtn") { mergeStep = 0; mergePendingIds = []; renderMergeBox(p); return; }
+    if (t.id === "mergeYesBtn") {
+      if (mergeStep === 1) { mergeStep = 2; renderMergeBox(p); return; }
+      const ids = mergePendingIds.slice();
+      mergeStep = 0; mergePendingIds = [];
+      splitMerged(p, ids);
+      return;
+    }
     const box = document.getElementById("patientMergeBox");
     const ids = t.id === "mergeAllBtn"
       ? p.mergedParts.map(x => x.id)
       : Array.from(box.querySelectorAll(".merge-chk:checked")).map(i => i.value);
     if (!ids.length) { showToast("Marca al menos una para separar", 2200); return; }
-    splitMerged(p, ids);
+    mergePendingIds = ids; mergeStep = 1; renderMergeBox(p);
   });
 
   function closePatientCard() {
     patientCardModal.hidden = true;
+    mergeSelecting = false; mergeStep = 0; mergePendingIds = [];
     openPatientId = null;
     renderPatientsList(currentPatients);
   }

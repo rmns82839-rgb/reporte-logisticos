@@ -3330,3 +3330,6 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
 .merge-part input{margin-top:3px;flex:0 0 auto;width:18px;height:18px;}
 .merge-hint{margin-top:6px;font-size:11.5px;opacity:.75;}
 .merge-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}
+.merge-confirm{margin-top:8px;padding:10px;border-radius:10px;background:rgba(245,158,11,.14);border:1.5px solid rgba(245,158,11,.6);font-size:13px;line-height:1.35;}
+.merge-confirm.last{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.7);}
+.merge-yes{border-color:#10b981;}
