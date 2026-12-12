@@ -587,7 +587,7 @@
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, onSnapshot, doc, addDoc, writeBatch, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { PEOPLE } from "./people.js";
   import { TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
-  import { esExamenDobleToma, ensurePrePostTags, syncPrePost, postWindow, parejaDe, prePostReportLines, prePostTag } from "./prepost.js";
+  import { esExamenDobleToma, citasSeparadas, ensurePrePostTags, syncPrePost, postWindow, parejaDe, prePostReportLines, prePostTag } from "./prepost.js";
   import { resumenDelDia, renderResumenDelDiaHtml, renderChecklistListaHtml, initPapeleriaParallax } from "./papeleria.js";
   import { initChatSystem } from "./chat.js";
 
@@ -1045,7 +1045,7 @@
     patients.forEach(p => {
       const key = String(p.numDocumento || "").replace(/\D/g, "");
       const existente = key ? resultado.find(x => String(x.numDocumento || "").replace(/\D/g, "") === key) : null;
-      if (!existente || esExamenDobleToma(existente.examenes) || esExamenDobleToma(p.examenes)) {
+      if (!existente || esExamenDobleToma(existente.examenes) || esExamenDobleToma(p.examenes) || citasSeparadas(existente, p)) {
         resultado.push(p);
         return;
       }

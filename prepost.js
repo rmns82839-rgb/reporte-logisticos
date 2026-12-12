@@ -10,6 +10,14 @@ export function esExamenDobleToma(examenes) {
   return /PRE\s*Y?\s*POST|POST\s*[\s-]?\s*CARGA|POSCARGA|POS\s*PRANDIAL|POSPRANDIAL|2\s*TOMAS?\s*POST|TOMA\s+(DE\s+)?(LA\s+)?MUESTRAS?\s+(PRE|POST)\b|\b(PRE|POST)\s*[-:]?\s*(TOMA|MUESTRA)\b/.test(texto);
 }
 
+// Mismo documento con citas separadas por 2 h o más = dos visitas reales
+// (pre/post), aunque el examen no diga "pre" ni "post".
+export const GAP_SEPARAR_MIN = 120;
+export function citasSeparadas(a, b) {
+  const x = labelToMin(a && a.horaCita), y = labelToMin(b && b.horaCita);
+  return x !== null && y !== null && Math.abs(x - y) >= GAP_SEPARAR_MIN;
+}
+
 export function labelToMin(label) {
   const m = String(label || "").match(/(\d+):(\d+)\s*(AM|PM)/i);
   if (!m) return null;
@@ -40,7 +48,9 @@ export function ensurePrePostTags(patients) {
     grupos.get(key).push(p);
   });
   grupos.forEach(list => {
-    if (list.length < 2 || !list.some(p => esExamenDobleToma(p.examenes))) return;
+    if (list.length < 2) return;
+    const hayGap = list.some((p, i) => list.some((q, j) => j > i && citasSeparadas(p, q)));
+    if (!hayGap && !list.some(p => esExamenDobleToma(p.examenes))) return;
     if (list.every(p => p.tomaTipo)) return;
     const ordenados = list.slice().sort((a, b) => (labelToMin(a.horaCita) ?? 0) - (labelToMin(b.horaCita) ?? 0));
     const pre = ordenados[0];
