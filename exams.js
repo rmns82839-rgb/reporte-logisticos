@@ -52,9 +52,29 @@ export function normStr(s) {
 export function sigW(s) {
   return new Set(normStr(s).split(" ").filter(w => w.length >= 4));
 }
+// Tipo de muestra que dice el NOMBRE ("en orina", "en suero"...). Dos
+// exámenes con el mismo código/analito pero distinta muestra NO son el
+// mismo (ej. creatinina en suero vs creatinina en orina).
+export function muestraDelNombre(nombre) {
+  const n = ` ${normStr(nombre)} `;
+  const set = new Set();
+  if (/ orina | orinas | uroanalisis /.test(n)) set.add("orina");
+  if (/ suero | sangre | plasma /.test(n)) set.add("sangre");
+  if (/ materia fecal | heces | coproscopico | coprologico /.test(n)) set.add("fecal");
+  if (/ saliva /.test(n)) set.add("saliva");
+  return set;
+}
+function muestrasDistintas(nombreA, nombreB) {
+  const ma = muestraDelNombre(nombreA), mb = muestraDelNombre(nombreB);
+  if (ma.size === 0 || mb.size === 0) return false;
+  for (const x of ma) if (mb.has(x)) return false;
+  return true;
+}
+
 export function examNamesMatch(nombreA, nombreB) {
   const a = normStr(nombreA), b = normStr(nombreB);
   if (a === b) return true;
+  if (muestrasDistintas(nombreA, nombreB)) return false;
   const wa = sigW(nombreA), wb = sigW(nombreB);
   if (wa.size === 0 || wb.size === 0) return false;
   const [shorter, longer] = wa.size <= wb.size ? [wa, wb] : [wb, wa];
@@ -183,10 +203,11 @@ export function renderExamChipsHtml(catalogo, examenes, escapeHtml) {
   return examenes.map((examStr, idx) => {
     const { codigo, nombre } = splitExamCodeName(examStr);
     const r = findInCatalogo(catalogo, codigo, nombre);
-    const tb = r.entry ? TUBOS_AUX.find(t => t.key === r.entry.tubo) : null;
+    const ent = r.entry ? entryEfectiva(r.entry, nombre) : null;
+    const tb = ent ? TUBOS_AUX.find(t => t.key === ent.tubo) : null;
     const color = tb ? tb.color : "#6b7280";
     const emoji = tb ? tb.emoji : "❓";
-    const luz = r.entry && r.entry.cubrirLuz ? " 🌑" : "";
+    const luz = ent && ent.cubrirLuz ? " 🌑" : "";
     const sinClasificar = !r.entry;
     const cls = sinClasificar ? "exam-chip exam-chip-unclassified" : "exam-chip exam-chip-classified";
     const title = sinClasificar ? "Toca para clasificar" : "Toca para corregir el tubo";
@@ -214,6 +235,22 @@ export function findInCatalogo(catalogo, codigo, nombre) {
   return { entry: null, conflict: false, existentes: [] };
 }
 
+// Si el NOMBRE del examen dice orina, el tubo es Orina (o Orina 24h),
+// aunque el catálogo lo tenga con otro tubo por compartir código.
+export function tuboPorNombre(nombre) {
+  const n = ` ${normStr(nombre)} `;
+  const m = muestraDelNombre(nombre);
+  if (!m.has("orina") || m.size > 1) return null;
+  if (/ 24 ?h | 24 horas | 24horas /.test(n)) return "Orina 24h";
+  return "Orina";
+}
+export function entryEfectiva(entry, nombre) {
+  if (!entry) return entry;
+  const t = tuboPorNombre(nombre);
+  if (!t || entry.tubo === t || (t === "Orina" && entry.tubo === "Orina 24h")) return entry;
+  return { ...entry, tubo: t, grupo: "", cantidadTubos: 1, cubrirLuz: false };
+}
+
 export function examDocId(codigo, nombre) {
   return codigo || normStr(nombre).replace(/\s+/g, "_").slice(0, 80) || "examen";
 }
@@ -238,7 +275,7 @@ export function computeTubeCounts(catalogo, examenes) {
     const r = findInCatalogo(catalogo, codigo, nombre);
     if (!r.entry) { resultado.sinClasificar.push(examStr); return; }
 
-    const entry = r.entry;
+    const entry = entryEfectiva(r.entry, nombre);
     const cant = entry.cantidadTubos || 1;
     if (cant > 1) {
       multiples.push({ tubo: entry.tubo, cantidad: cant, cubrirLuz: !!entry.cubrirLuz, nombre: examStr });
