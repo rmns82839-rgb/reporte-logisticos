@@ -590,7 +590,7 @@
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, onSnapshot, doc, addDoc, writeBatch, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { PEOPLE } from "./people.js";
-  import { guardarUnionExamen, aplicarUniones, unirTextoExamenes, TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
+  import { muestraDelNombre, tuboPorNombre, guardarUnionExamen, aplicarUniones, unirTextoExamenes, TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
   import { esExamenDobleToma, citasSeparadas, ensurePrePostTags, syncPrePost, postWindow, parejaDe, prePostReportLines, prePostTag } from "./prepost.js";
   import { resumenDelDia, renderResumenDelDiaHtml, renderChecklistListaHtml, initPapeleriaParallax } from "./papeleria.js";
   import { initChatSystem } from "./chat.js";
@@ -3179,9 +3179,38 @@
   // No se puede marcar salida sin al menos un tubo contado. Si el paciente
   // paga (valor cobro > 0) o es de FSFB, también hace falta la forma de
   // pago. Y si es de FSFB, además hay que decir si entregó la orden.
+  // Si TODOS los exámenes son de muestras que no van en tubo de sangre
+  // (orina, heces, saliva, hisopo, sonda), esos recipientes cuentan como
+  // "tubo": se cuentan solos y no se exige marcar nada a mano. Devuelve
+  // null si hay exámenes de sangre o desconocidos.
+  function muestrasSinTubo(p) {
+    const lista = p.examenes || [];
+    if (!lista.length) return null;
+    const out = {};
+    for (const ex of lista) {
+      const nombre = splitExamCodeName(ex).nombre || ex;
+      const m = muestraDelNombre(nombre);
+      const t = tuboPorNombre(nombre);
+      if (t) out[t] = 1;
+      else if (m.size === 1 && m.has("fecal")) out["Materia fecal"] = 1;
+      else if (m.size === 1 && m.has("saliva")) out["Saliva"] = 1;
+      else if (/hisopo/i.test(nombre)) out["Hisopo nasal"] = 1;
+      else if (/sonda/i.test(nombre)) { /* se retira/cambia: no lleva tubo */ }
+      else return null;
+    }
+    return out;
+  }
   function getSalidaWarnings(p) {
     const warnings = [];
-    const totalTubos = Object.values(p.tubos || {}).reduce((a, b) => a + b, 0);
+    let totalTubos = Object.values(p.tubos || {}).reduce((a, b) => a + b, 0);
+    if (totalTubos === 0) {
+      const auto = muestrasSinTubo(p);
+      if (auto) {
+        if (!p.tubos) p.tubos = {};
+        Object.keys(auto).forEach(k => { p.tubos[k] = auto[k]; });
+        totalTubos = Object.keys(auto).length || 1;   // solo sonda: nada que contar
+      }
+    }
     if (totalTubos === 0) {
       warnings.push("Cuenta al menos un tubo.");
     }
