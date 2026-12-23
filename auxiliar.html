@@ -319,6 +319,9 @@
     <input type="text" id="examRenameInput1" class="text-input" style="margin-bottom:8px;">
     <input type="text" id="examRenameInput2" class="text-input" hidden>
     <button id="examRenameSplitBtn" type="button" class="ghost-btn" style="width:100%; margin-top:4px;">✂️ Está pegado con otro — dividir en 2</button>
+    <button id="examRenameJoinNextBtn" type="button" class="ghost-btn" style="width:100%; margin-top:8px;" hidden>🔗 Es uno solo con el de abajo — unir</button>
+    <button id="examRenameJoinPrevBtn" type="button" class="ghost-btn" style="width:100%; margin-top:8px;" hidden>🔗 Es uno solo con el de arriba — unir</button>
+    <p id="examRenameJoinHint" class="card-hint" style="margin-top:8px;" hidden>Revisa el texto unido y toca Guardar. Se recordará para las próximas planillas.</p>
     <button id="examRenameTuboBtn" type="button" class="ghost-btn" style="width:100%; margin-top:8px;">🧪 Cambiar el tubo de este examen</button>
     <button id="examRenameSaveBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:10px;">Guardar</button>
   </div>
@@ -587,7 +590,7 @@
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
   import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, onSnapshot, doc, addDoc, writeBatch, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { PEOPLE } from "./people.js";
-  import { TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
+  import { guardarUnionExamen, aplicarUniones, unirTextoExamenes, TUBOS_AUX, checkAndClassifyNewExams, initExamGuide, getCatalogoCached, renderExamChipsHtml, computeTubeCounts, renderTubeCountHtml, guardarCorreccionExamen, getCorreccionesCached, invalidateCorreccionesCache, aplicarCorrecciones, splitExamCodeName } from "./exams.js";
   import { esExamenDobleToma, citasSeparadas, ensurePrePostTags, syncPrePost, postWindow, parejaDe, prePostReportLines, prePostTag } from "./prepost.js";
   import { resumenDelDia, renderResumenDelDiaHtml, renderChecklistListaHtml, initPapeleriaParallax } from "./papeleria.js";
   import { initChatSystem } from "./chat.js";
@@ -2448,7 +2451,7 @@
         // bloquea el import por esto.
         try {
           const correcciones = await getCorreccionesCached(db);
-          allPatients.forEach(p => { p.examenes = aplicarCorrecciones(p.examenes, correcciones); });
+          allPatients.forEach(p => { p.examenes = aplicarUniones(aplicarCorrecciones(p.examenes, correcciones)); });
         } catch (e) {
           console.warn("[auxiliar.html] No se pudieron aplicar las correcciones de exámenes:", e);
         }
@@ -2643,6 +2646,10 @@
   const examRenameSaveBtn = document.getElementById("examRenameSaveBtn");
   let examRenameIdx = null;
   let examRenamePatient = null;
+  let examRenameJoin = null;   // { start } cuando se está uniendo start y start+1
+  const examRenameJoinNextBtn = document.getElementById("examRenameJoinNextBtn");
+  const examRenameJoinPrevBtn = document.getElementById("examRenameJoinPrevBtn");
+  const examRenameJoinHint = document.getElementById("examRenameJoinHint");
 
   function openExamRenameModal(p, idx) {
     if (!p || !p.examenes[idx]) return;
@@ -2652,8 +2659,26 @@
     examRenameInput2.hidden = true;
     examRenameInput2.value = "";
     examRenameSplitBtn.hidden = false;
+    examRenameJoin = null;
+    examRenameJoinHint.hidden = true;
+    examRenameJoinNextBtn.hidden = idx >= p.examenes.length - 1;
+    examRenameJoinPrevBtn.hidden = idx <= 0;
     examRenameModal.hidden = false;
   }
+  function empezarUnion(start) {
+    const p = examRenamePatient;
+    if (!p || start < 0 || start + 1 >= p.examenes.length) return;
+    examRenameJoin = { start };
+    examRenameInput1.value = unirTextoExamenes(p.examenes[start], p.examenes[start + 1]);
+    examRenameInput2.hidden = true;
+    examRenameInput2.value = "";
+    examRenameSplitBtn.hidden = true;
+    examRenameJoinNextBtn.hidden = true;
+    examRenameJoinPrevBtn.hidden = true;
+    examRenameJoinHint.hidden = false;
+  }
+  examRenameJoinNextBtn.addEventListener("click", () => empezarUnion(examRenameIdx));
+  examRenameJoinPrevBtn.addEventListener("click", () => empezarUnion(examRenameIdx - 1));
   examRenameClose.addEventListener("click", () => { examRenameModal.hidden = true; });
   examRenameModal.addEventListener("click", (e) => {
     if (e.target === examRenameModal) examRenameModal.hidden = true;
@@ -2700,6 +2725,26 @@
   examRenameSaveBtn.addEventListener("click", async () => {
     const p = examRenamePatient;
     if (!p || examRenameIdx === null) return;
+    if (examRenameJoin) {
+      const start = examRenameJoin.start;
+      const a = p.examenes[start], b = p.examenes[start + 1];
+      const unido = examRenameInput1.value.trim();
+      if (!unido) { showToast("El texto unido no puede quedar vacío", 1800); return; }
+      const cA = a && a.match(/^\d{4,7}/)?.[0];
+      const cB = b && b.match(/^\d{4,7}/)?.[0];
+      if (cA && cB && cA !== cB && !window.confirm(`Los dos traen código distinto (${cA} y ${cB}); parecen DOS exámenes distintos.\n\n¿Unir igual en uno solo?`)) return;
+      p.examenes.splice(start, 2, unido);
+      examRenameJoin = null;
+      savePatients(currentPatients);
+      examRenameModal.hidden = true;
+      if (getOpenPatient()?.id === p.id) renderPatientCard();
+      renderPapeleria(currentPatients);
+      showToast("🔗 Exámenes unidos en uno", 2000);
+      const okU = await guardarUnionExamen(db, [a, b], unido, miNombreMostrado());
+      invalidateCorreccionesCache();
+      if (!okU) showToast("Se unió aquí, pero no se pudo guardar para futuras planillas — revisa tu conexión", 3600);
+      return;
+    }
     const original = p.examenes[examRenameIdx];
     const nuevo1 = examRenameInput1.value.trim();
     const nuevo2 = examRenameInput2.hidden ? null : examRenameInput2.value.trim();

@@ -158,21 +158,75 @@ export async function guardarCorreccionExamen(db, textoOriginal, partes, editado
 }
 
 let correccionesCache = null;
+let unionesCache = [];
 export async function getCorreccionesCached(db) {
   if (correccionesCache) return correccionesCache;
   try {
     const snap = await getDocs(collection(db, "correccionesExamenes"));
     const map = new Map();
-    snap.forEach(d => map.set(d.data().original, d.data().partes));
+    const uniones = [];
+    snap.forEach(d => {
+      const x = d.data();
+      if (x.tipo === "union") {
+        // Corrección de "unir": varios textos consecutivos -> uno solo.
+        if (Array.isArray(x.originales) && x.originales.length >= 2 && x.unido) uniones.push({ originales: x.originales, unido: x.unido });
+      } else if (x.original) {
+        map.set(x.original, x.partes);
+      }
+    });
     correccionesCache = map;
+    unionesCache = uniones;
   } catch (e) {
     console.warn("[exams.js] No se pudo traer las correcciones de exámenes:", e);
     correccionesCache = new Map();
+    unionesCache = [];
   }
   return correccionesCache;
 }
 export function invalidateCorreccionesCache() {
   correccionesCache = null;
+  unionesCache = [];
+}
+
+// ---- Unir: un examen que es UNO SOLO quedó partido en dos (o más) ----
+// Si el segundo fragmento arranca en MAYÚSCULAS sueltas ("ANTICUERPOS") o
+// "Ig", va con coma; si es una continuación normal, con un espacio.
+export function unirTextoExamenes(a, b) {
+  const t1 = String(a || "").trim().replace(/[,\s]+$/, "");
+  const t2 = String(b || "").trim();
+  const conComa = /^(?:[A-ZÁÉÍÓÚÑ]{4,}\b|Ig\b)/.test(t2);
+  return `${t1}${conComa ? ", " : " "}${t2}`.replace(/\s+/g, " ").trim();
+}
+function unionDocId(originales) {
+  return "union__" + (normStr(originales.join(" | ")).replace(/\s+/g, "_").slice(0, 110) || "union");
+}
+export async function guardarUnionExamen(db, originales, unido, editadoPor) {
+  try {
+    await setDoc(doc(db, "correccionesExamenes", unionDocId(originales)), {
+      tipo: "union",
+      originales,
+      unido,
+      editadoPor: editadoPor || "",
+      actualizadoEn: serverTimestamp(),
+    }, { merge: true });
+    return true;
+  } catch (e) {
+    console.warn("[exams.js] No se pudo guardar la unión:", e);
+    return false;
+  }
+}
+// Se llama DESPUÉS de aplicarCorrecciones (y de que getCorreccionesCached
+// ya haya cargado las uniones). Reemplaza fragmentos consecutivos que
+// coinciden EXACTO con una unión guardada.
+export function aplicarUniones(examenes) {
+  if (!unionesCache.length) return examenes;
+  const out = [];
+  for (let i = 0; i < examenes.length; i++) {
+    const u = unionesCache.find(x => x.originales.every((t, k) => examenes[i + k] === t));
+    if (u) { out.push(u.unido); i += u.originales.length - 1; }
+    else out.push(examenes[i]);
+  }
+  return out;
 }
 
 // Aplica las correcciones ya conocidas a una lista de exámenes recién
