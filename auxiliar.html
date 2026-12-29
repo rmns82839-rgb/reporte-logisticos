@@ -113,6 +113,21 @@
           </details>
         </section>
 
+        <!-- Entregar al logístico -->
+        <section id="handoffSection" class="card" hidden>
+          <details class="hour-group">
+            <summary><span class="group-label">📤 Entregar al logístico</span></summary>
+            <p id="handoffHint" class="card-hint">—</p>
+            <button id="handoffBtn" class="btn btn-primary" type="button" style="width:100%;">📤 Entregar pacientes completados</button>
+
+            <details id="handoffHistoryDetails" class="hour-group" hidden>
+              <summary><span class="group-label">📜 Ya entregados hoy</span><span id="handoffHistoryBadge" class="group-badge">0</span></summary>
+              <button id="handoffRevertAllBtn" type="button" class="ghost-btn" style="margin:0 0 8px;">↩️ Revertir todos los pacientes entregados</button>
+              <div id="handoffHistoryList" class="handoff-history-list"></div>
+            </details>
+          </details>
+        </section>
+
         <!-- Guía de exámenes -->
         <section class="card">
           <details class="hour-group">
@@ -212,21 +227,6 @@
               <div class="summary-group-title" style="text-align:center; margin-bottom:8px;">👤 Por paciente</div>
               <div id="papeleriaLista" class="papeleria-list"></div>
             </div>
-          </details>
-        </section>
-
-        <!-- Entregar al logístico -->
-        <section id="handoffSection" class="card" hidden>
-          <details class="hour-group">
-            <summary><span class="group-label">📤 Entregar al logístico</span></summary>
-            <p id="handoffHint" class="card-hint">—</p>
-            <button id="handoffBtn" class="btn btn-primary" type="button" style="width:100%;">📤 Entregar pacientes completados</button>
-
-            <details id="handoffHistoryDetails" class="hour-group" hidden>
-              <summary><span class="group-label">📜 Ya entregados hoy</span><span id="handoffHistoryBadge" class="group-badge">0</span></summary>
-              <button id="handoffRevertAllBtn" type="button" class="ghost-btn" style="margin:0 0 8px;">↩️ Revertir todos los pacientes entregados</button>
-              <div id="handoffHistoryList" class="handoff-history-list"></div>
-            </details>
           </details>
         </section>
 
