@@ -3361,3 +3361,21 @@ details[open] > .card-collapse-title::after{transform:rotate(180deg);}
 .handoff-revert-btns{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px;}
 .handoff-revert-btns .btn, .handoff-revert-btns .ghost-btn{width:100%; margin:0;}
 .btn-danger{background:#e5484d; color:#fff; border:0; border-radius:12px; padding:12px; font-weight:800;}
+
+/* ---- Herramientas del día: un color por herramienta (alternados) ---- */
+main > section.card > details.hour-group > section.card{
+  --tool-c:#4f9dff;
+  border-color:color-mix(in srgb, var(--tool-c) 45%, transparent);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--tool-c) 14%, transparent), transparent 70%);
+}
+main > section.card > details.hour-group > section.card:nth-of-type(1){--tool-c:#4f9dff;} /* Importar */
+main > section.card > details.hour-group > section.card:nth-of-type(2){--tool-c:#22c55e;} /* Entregar */
+main > section.card > details.hour-group > section.card:nth-of-type(3){--tool-c:#a855f7;} /* Guía */
+main > section.card > details.hour-group > section.card:nth-of-type(4){--tool-c:#f59e0b;} /* Resumen */
+main > section.card > details.hour-group > section.card:nth-of-type(5){--tool-c:#ec4899;} /* Papelería */
+main > section.card > details.hour-group > section.card > details.hour-group > summary{
+  background:color-mix(in srgb, var(--tool-c) 22%, var(--surface-2));
+  border:1px solid color-mix(in srgb, var(--tool-c) 55%, transparent);
+  border-left:5px solid var(--tool-c);
+}
+main > section.card > details.hour-group > section.card > details.hour-group > summary .group-label{color:var(--text);}
