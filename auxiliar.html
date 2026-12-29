@@ -224,7 +224,7 @@
 
             <details id="handoffHistoryDetails" class="hour-group" hidden>
               <summary><span class="group-label">📜 Ya entregados hoy</span><span id="handoffHistoryBadge" class="group-badge">0</span></summary>
-              <button id="handoffRevertAllBtn" type="button" class="ghost-btn" style="margin:0 0 8px;">↩️ Revertir todas las entregas de hoy</button>
+              <button id="handoffRevertAllBtn" type="button" class="ghost-btn" style="margin:0 0 8px;">↩️ Revertir todos los pacientes entregados</button>
               <div id="handoffHistoryList" class="handoff-history-list"></div>
             </details>
           </details>
@@ -345,7 +345,38 @@
     <div id="handoffLogisticoChips" class="company-tube-buttons"></div>
     <p class="card-hint" style="margin-top:14px;">Todos los completados/cancelados sin entregar salen marcados — desmarca los que no quieras entregar todavía.</p>
     <div id="handoffSelectList" class="handoff-select-list"></div>
+    <div id="handoffSelectTotals" class="handoff-totals"></div>
     <button id="handoffSelectConfirmBtn" class="btn btn-primary" type="button" style="width:100%; margin-top:14px;">✅ Entregar seleccionados</button>
+  </div>
+</div>
+
+<div id="handoffDoneModal" class="modal-overlay" hidden>
+  <div class="modal-card modal-card-wide">
+    <button id="handoffDoneClose" class="icon-btn modal-close" type="button" aria-label="Cerrar">✕</button>
+    <h3>📤 Resumen de la entrega</h3>
+    <p id="handoffDoneStatus" class="handoff-status sending">⏳ Enviando la entrega…</p>
+    <div id="handoffDoneTotals" class="handoff-totals"></div>
+    <p class="card-hint">Toca un paciente para ver sus tubos.</p>
+    <div id="handoffDoneList" class="handoff-history-list"></div>
+    <button id="handoffDoneOk" class="btn btn-primary" type="button" style="width:100%; margin-top:14px;">Listo</button>
+  </div>
+</div>
+
+<div id="handoffRevertModal" class="modal-overlay" hidden>
+  <div class="modal-card modal-card-wide">
+    <button id="handoffRevertClose" class="icon-btn modal-close" type="button" aria-label="Cerrar">✕</button>
+    <h3 id="handoffRevertTitle">↩️ Revertir entrega</h3>
+    <p id="handoffRevertMsg" class="handoff-status warn"></p>
+    <div id="handoffRevertTotals" class="handoff-totals"></div>
+    <div id="handoffRevertList" class="handoff-history-list"></div>
+    <div id="handoffRevertProgress" class="handoff-progress" hidden>
+      <div class="handoff-progress-track"><div id="handoffRevertBar" class="handoff-progress-bar"></div></div>
+      <p id="handoffRevertProgressText" class="card-hint"></p>
+    </div>
+    <div id="handoffRevertBtns" class="handoff-revert-btns">
+      <button id="handoffRevertBack" class="ghost-btn" type="button">⬅️ Volver atrás</button>
+      <button id="handoffRevertGo" class="btn btn-primary" type="button">Continuar</button>
+    </div>
   </div>
 </div>
 
@@ -1538,10 +1569,46 @@
   const handoffHistoryList = document.getElementById("handoffHistoryList");
   const handoffRevertAllBtn = document.getElementById("handoffRevertAllBtn");
 
+  // ---------- Tubos entregados (para resúmenes) ----------
+  function tubosDe(p) {
+    return TUBOS_AUX.filter(tb => tb.esTubo !== false && ((p.tubos || {})[tb.key] || 0) > 0)
+      .map(tb => ({ key: tb.key, emoji: tb.emoji, qty: p.tubos[tb.key] }));
+  }
+  function tubosTotalDe(p) { return tubosDe(p).reduce((s, t) => s + t.qty, 0); }
+  function tubeChipsHtml(lista) {
+    if (!lista.length) return '<span class="card-hint">Sin tubos contados</span>';
+    return lista.map(t => `<span class="handoff-tube-chip"><span>${t.emoji}</span><b>${t.qty}</b><span class="handoff-tube-name">${escapeHtmlAux(t.key)}</span></span>`).join("");
+  }
+  function totalesHtml(pacientes) {
+    const acc = {};
+    pacientes.forEach(p => tubosDe(p).forEach(t => {
+      if (!acc[t.key]) acc[t.key] = { key: t.key, emoji: t.emoji, qty: 0 };
+      acc[t.key].qty += t.qty;
+    }));
+    const lista = Object.values(acc);
+    const total = lista.reduce((s, t) => s + t.qty, 0);
+    return `<div class="handoff-totals-head"><span>🧪 Total de tubos</span><b>${total}</b></div>
+      <div class="handoff-tube-grid">${tubeChipsHtml(lista)}</div>`;
+  }
+  function pacienteDetailsHtml(p, conRevertir) {
+    const n = tubosTotalDe(p);
+    const icono = p.entregadoLogisticoPendiente ? "⏳" : (p.estado === "cancelado" ? "❌" : "✅");
+    return `<details class="handoff-patient">
+      <summary>
+        <span class="handoff-history-name">${icono} ${escapeHtmlAux(p.nombrePaciente || "(sin nombre)")}</span>
+        <span class="handoff-history-time">${escapeHtmlAux(p.entregadoLogisticoHora || "—")}</span>
+        <span class="handoff-history-count">🧪 ${n}</span>
+      </summary>
+      <div class="handoff-tube-grid">${tubeChipsHtml(tubosDe(p))}</div>
+      ${conRevertir ? `<button type="button" class="ghost-btn handoff-revert-one" data-id="${p.id}">↩️ Revertir este paciente</button>` : ""}
+    </details>`;
+  }
+
   // Borra el documento de Firebase de esa entrega (si aún no se ha
-  // importado del todo lado logístico) y limpia las marcas locales.
-  // Reusada tanto por el ↩️ individual como por "Revertir todas".
-  async function revertHandoffPatient(patient) {
+  // importado del todo lado logístico). Devuelve true si el logístico ya
+  // la había importado. La parte local va aparte para poder soltar la
+  // pantalla aunque no haya señal (el borrado queda en cola).
+  async function borrarEntregaRemota(patient) {
     let warned = false;
     const docId = patient.entregadoLogisticoDocId;
     if (docId) {
@@ -1554,11 +1621,14 @@
         console.warn("[auxiliar.html] No se pudo borrar la entrega en Firebase:", e);
       }
     }
+    return warned;
+  }
+  function limpiarMarcasEntrega(patient) {
     patient.entregadoLogistico = false;
     patient.entregadoLogisticoHora = "";
     patient.entregadoLogisticoNombre = ""; patient.entregadoLogisticoPhone = "";
     patient.entregadoLogisticoDocId = "";
-    return warned;
+    patient.entregadoLogisticoPendiente = false;
   }
 
   function renderHandoffHistory(patients) {
@@ -1566,47 +1636,110 @@
     if (delivered.length === 0) { handoffHistoryDetails.hidden = true; return; }
     handoffHistoryDetails.hidden = false;
     handoffHistoryBadge.textContent = delivered.length;
-    handoffHistoryList.innerHTML = delivered.map(p => `
-      <div class="handoff-history-row">
-        <span class="handoff-history-name">${p.entregadoLogisticoPendiente ? "⏳" : (p.estado === "cancelado" ? "❌" : "✅")} ${escapeHtmlAux(p.nombrePaciente || "(sin nombre)")}</span>
-        <span class="handoff-history-time">${escapeHtmlAux(p.entregadoLogisticoHora || "—")}</span>
-        <button type="button" class="handoff-revert-btn" data-id="${p.id}" title="Revertir entrega">↩️</button>
-      </div>
-    `).join("");
-    handoffHistoryList.querySelectorAll(".handoff-revert-btn").forEach(btn => {
-      btn.addEventListener("click", async () => {
+    handoffHistoryList.innerHTML =
+      `<div class="handoff-totals">${totalesHtml(delivered)}</div>` +
+      delivered.map(p => pacienteDetailsHtml(p, true)).join("");
+    handoffHistoryList.querySelectorAll(".handoff-revert-one").forEach(btn => {
+      btn.addEventListener("click", () => {
         const patient = currentPatients.find(x => x.id === btn.dataset.id);
-        if (!patient) return;
-        btn.disabled = true;
-        const warned = await window.withBusy(revertHandoffPatient(patient), "Revirtiendo entrega…");
-        savePatients(currentPatients);
-        renderPatientsList(currentPatients);
-        showToast(
-          "Entrega revertida" + (warned ? " — ojo: el logístico ya la había importado, avísale" : ""),
-          warned ? 4000 : 2400
-        );
+        if (patient) openRevertModal([patient]);
       });
     });
   }
 
-  handoffRevertAllBtn.addEventListener("click", async () => {
-    const delivered = currentPatients.filter(p => p.entregadoLogistico);
-    if (delivered.length === 0) return;
+  // ---------- Revertir con doble confirmación + barra de progreso ----------
+  const handoffRevertModal = document.getElementById("handoffRevertModal");
+  const handoffRevertTitle = document.getElementById("handoffRevertTitle");
+  const handoffRevertMsg = document.getElementById("handoffRevertMsg");
+  const handoffRevertTotals = document.getElementById("handoffRevertTotals");
+  const handoffRevertList = document.getElementById("handoffRevertList");
+  const handoffRevertProgress = document.getElementById("handoffRevertProgress");
+  const handoffRevertBar = document.getElementById("handoffRevertBar");
+  const handoffRevertProgressText = document.getElementById("handoffRevertProgressText");
+  const handoffRevertBtns = document.getElementById("handoffRevertBtns");
+  const handoffRevertBack = document.getElementById("handoffRevertBack");
+  const handoffRevertGo = document.getElementById("handoffRevertGo");
+  let revertTargets = [];
+  let revertStep = 1;
+  let revertRunning = false;
 
-    handoffRevertAllBtn.disabled = true;
-    let warnedCount = 0;
-    for (const patient of delivered) {
-      const warned = await window.withBusy(revertHandoffPatient(patient), "Revirtiendo entregas…");
-      if (warned) warnedCount++;
+  function pintarRevertStep() {
+    const n = revertTargets.length;
+    const uno = n === 1;
+    handoffRevertTitle.textContent = uno ? "↩️ Revertir un paciente" : `↩️ Revertir ${n} pacientes`;
+    handoffRevertTotals.innerHTML = totalesHtml(revertTargets);
+    handoffRevertList.innerHTML = revertTargets.map(p => pacienteDetailsHtml(p, false)).join("");
+    handoffRevertProgress.hidden = true;
+    handoffRevertBtns.hidden = false;
+    handoffRevertMsg.className = "handoff-status " + (revertStep === 1 ? "warn" : "danger");
+    if (revertStep === 1) {
+      handoffRevertMsg.textContent = uno
+        ? "¿Seguro que quieres revertir la entrega de este paciente? Volverá a la lista de pendientes por entregar."
+        : `¿Seguro que quieres revertir la entrega de ${n} pacientes? Volverán a la lista de pendientes por entregar.`;
+      handoffRevertBack.textContent = "✖️ Cancelar";
+      handoffRevertGo.textContent = "Sí, continuar";
+      handoffRevertGo.className = "btn btn-primary";
+    } else {
+      handoffRevertMsg.textContent = "Última confirmación: si el logístico ya importó la entrega, tendrás que avisarle. ¿Revertir ahora?";
+      handoffRevertBack.textContent = "⬅️ Volver atrás";
+      handoffRevertGo.textContent = "↩️ Confirmar y revertir";
+      handoffRevertGo.className = "btn btn-danger";
     }
-    savePatients(currentPatients);
-    handoffRevertAllBtn.disabled = false;
+  }
+  function openRevertModal(targets) {
+    if (!targets.length) return;
+    revertTargets = targets; revertStep = 1; revertRunning = false;
+    pintarRevertStep();
+    handoffRevertModal.hidden = false;
+  }
+  function closeRevertModal() { if (revertRunning) return; handoffRevertModal.hidden = true; }
+  document.getElementById("handoffRevertClose").addEventListener("click", closeRevertModal);
+  handoffRevertModal.addEventListener("click", (e) => { if (e.target === handoffRevertModal) closeRevertModal(); });
+  handoffRevertBack.addEventListener("click", () => {
+    if (revertRunning) return;
+    if (revertStep === 2) { revertStep = 1; pintarRevertStep(); }
+    else closeRevertModal();
+  });
+
+  const conTimeout = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res("__lento__"), ms))]);
+
+  handoffRevertGo.addEventListener("click", async () => {
+    if (revertRunning) return;
+    if (revertStep === 1) { revertStep = 2; pintarRevertStep(); return; }
+    revertRunning = true;
+    handoffRevertBtns.hidden = true;
+    handoffRevertProgress.hidden = false;
+    handoffRevertMsg.className = "handoff-status sending";
+    handoffRevertMsg.textContent = "⏳ Revirtiendo… no cierres la app.";
+    const total = revertTargets.length;
+    let warnedCount = 0, lentos = 0;
+    for (let i = 0; i < total; i++) {
+      const patient = revertTargets[i];
+      handoffRevertBar.style.width = Math.round((i / total) * 100) + "%";
+      handoffRevertProgressText.textContent = `Revirtiendo ${i + 1} de ${total}…`;
+      const aviso = setTimeout(() => {
+        handoffRevertProgressText.textContent = `Revirtiendo ${i + 1} de ${total}… está tardando, puede ser la señal. Si no hay conexión, se completa sola al volver.`;
+      }, 5000);
+      const r = await window.withBusy(conTimeout(borrarEntregaRemota(patient), 12000), "Revirtiendo entrega…");
+      clearTimeout(aviso);
+      if (r === "__lento__") lentos++; else if (r) warnedCount++;
+      limpiarMarcasEntrega(patient);
+      savePatients(currentPatients);
+    }
+    handoffRevertBar.style.width = "100%";
+    revertRunning = false;
+    handoffRevertModal.hidden = true;
     renderPatientsList(currentPatients);
     showToast(
-      `Se revirtieron ${delivered.length} entrega${delivered.length !== 1 ? "s" : ""}`
-      + (warnedCount > 0 ? ` — ${warnedCount} ya las había importado el logístico, avísale` : ""),
-      warnedCount > 0 ? 4200 : 2600
+      (total === 1 ? "Entrega revertida" : `Se revirtieron ${total} entregas`)
+      + (warnedCount > 0 ? ` — ${warnedCount === 1 ? "el logístico ya la había importado" : `${warnedCount} ya las había importado el logístico`}, avísale` : "")
+      + (lentos > 0 ? " — sin señal: se confirmará sola al volver la conexión" : ""),
+      (warnedCount > 0 || lentos > 0) ? 4800 : 2600
     );
+  });
+
+  handoffRevertAllBtn.addEventListener("click", () => {
+    openRevertModal(currentPatients.filter(p => p.entregadoLogistico));
   });
 
   // Un documento de Firebase POR PACIENTE (no un lote agrupado) — así
@@ -1662,6 +1795,7 @@
   });
 
   const handoffSelectModal = document.getElementById("handoffSelectModal");
+  const handoffSelectTotals = document.getElementById("handoffSelectTotals");
   const handoffSelectClose = document.getElementById("handoffSelectClose");
   const handoffSelectList = document.getElementById("handoffSelectList");
   const handoffSelectConfirmBtn = document.getElementById("handoffSelectConfirmBtn");
@@ -1710,11 +1844,19 @@
         <span class="handoff-select-info">
           <span class="handoff-select-name">${p.estado === "cancelado" ? "❌" : "✅"} ${escapeHtmlAux(p.nombrePaciente || "(sin nombre)")}</span>
           <span class="handoff-select-meta">${escapeHtmlAux(p.tipoCliente)} · ${escapeHtmlAux(p.horaProgramada || p.horaCita)}</span>
+          <span class="handoff-select-tubes">${p.estado === "cancelado" ? "Cancelado — sin tubos" : tubeChipsHtml(tubosDe(p))}</span>
         </span>
       </label>
     `).join("");
+    pintarTotalesSelect();
     handoffSelectModal.hidden = false;
   }
+  function pintarTotalesSelect() {
+    const ids = [...handoffSelectList.querySelectorAll(".handoff-select-checkbox:checked")].map(cb => cb.dataset.id);
+    const sel = currentPatients.filter(p => ids.includes(p.id) && p.estado !== "cancelado");
+    handoffSelectTotals.innerHTML = `<p class="card-hint" style="margin:0 0 6px;">Vas a entregar ${ids.length} paciente${ids.length !== 1 ? "s" : ""}:</p>` + totalesHtml(sel);
+  }
+  handoffSelectList.addEventListener("change", pintarTotalesSelect);
   function closeHandoffSelectModal() { handoffSelectModal.hidden = true; }
 
   handoffSelectClose.addEventListener("click", closeHandoffSelectModal);
@@ -1771,13 +1913,14 @@
     renderHandoffCard(currentPatients);
     handoffSelectConfirmBtn.disabled = false;
     handoffInFlight = false;
-    showToast(`✅ ${selected.length} paciente${selected.length !== 1 ? "s" : ""} entregado${selected.length !== 1 ? "s" : ""} a ${logistico.name}`, 2800);
+    abrirResumenEntrega(selected, logistico);
 
     // El envío real va en segundo plano; si falla, se deshace la marca.
     window.withBusy(built.batch.commit(), "Enviando entrega…").then(() => {
       selected.forEach(p => { p.entregadoLogisticoPendiente = false; });
       savePatients(currentPatients);
       renderHandoffCard(currentPatients);
+      estadoResumenEntrega("ok", `📨 ${logistico.name} ya recibió la entrega`);
       showToast(`📨 ${logistico.name} ya recibió la entrega`, 2400);
       marcarSenal("pedido", logistico.phone, "atendido");
     }).catch(e => {
@@ -1793,9 +1936,35 @@
       });
       savePatients(currentPatients);
       renderPatientsList(currentPatients);
+      estadoResumenEntrega("fail", "❌ No se pudo entregar — revisa tu conexión e intenta de nuevo.");
       showToast("No se pudo entregar — revisa tu conexión e intenta de nuevo.", 4000);
     });
   });
+
+  // ---------- Resumen de lo que se entregó (tubos por paciente) ----------
+  const handoffDoneModal = document.getElementById("handoffDoneModal");
+  const handoffDoneStatus = document.getElementById("handoffDoneStatus");
+  let handoffSlowTimer = null;
+  function abrirResumenEntrega(pacientes, logistico) {
+    document.querySelector("#handoffDoneModal h3").textContent = `📤 Entregado a ${logistico.name}`;
+    document.getElementById("handoffDoneTotals").innerHTML = totalesHtml(pacientes.filter(p => p.estado !== "cancelado"));
+    document.getElementById("handoffDoneList").innerHTML = pacientes.map(p => pacienteDetailsHtml(p, false)).join("");
+    estadoResumenEntrega("sending", "⏳ Enviando la entrega…");
+    clearTimeout(handoffSlowTimer);
+    handoffSlowTimer = setTimeout(() => {
+      if (handoffDoneStatus.classList.contains("sending")) {
+        handoffDoneStatus.textContent = "⏳ Está tardando, puede ser la señal. Si no hay conexión, se envía sola al volver. No borres la app.";
+      }
+    }, 6000);
+    handoffDoneModal.hidden = false;
+  }
+  function estadoResumenEntrega(tipo, texto) {
+    clearTimeout(handoffSlowTimer);
+    handoffDoneStatus.className = "handoff-status " + (tipo === "ok" ? "ok" : tipo === "fail" ? "danger" : "sending");
+    handoffDoneStatus.textContent = texto;
+  }
+  document.getElementById("handoffDoneClose").addEventListener("click", () => { handoffDoneModal.hidden = true; });
+  document.getElementById("handoffDoneOk").addEventListener("click", () => { handoffDoneModal.hidden = true; });
 
   // ---------- Avisos del logístico (voy para allá / pedir muestras) ----------
   // Llegan por "auxiliarHandoffs" con isSignal=true. Cada logístico tiene UN
