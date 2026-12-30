@@ -293,6 +293,11 @@ export function findInCatalogo(catalogo, codigo, nombre) {
     const mismoCodigo = catalogo.filter(c => c.codigo === codigo || String(c.codigo || "").startsWith(`${codigo}-`));
     const matchLimpio = mismoCodigo.find(c => examNamesMatch(nombre, c.nombre));
     if (matchLimpio) return { entry: matchLimpio, conflict: false };
+    // Cortisol: mismo código para sangre y saliva. El tubo lo decide el NOMBRE
+    // (entryEfectiva), así que no es un conflicto: se usa la entrada del código.
+    if (mismoCodigo.length > 0 && / cortisol /.test(` ${normStr(nombre)} `)) {
+      return { entry: mismoCodigo[0], conflict: false };
+    }
     if (mismoCodigo.length > 0) return { entry: null, conflict: true, existentes: mismoCodigo };
   }
   const porNombre = catalogo.find(c => examNamesMatch(nombre, c.nombre));
