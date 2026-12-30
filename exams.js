@@ -296,7 +296,9 @@ export function findInCatalogo(catalogo, codigo, nombre) {
     // Cortisol: mismo código para sangre y saliva. El tubo lo decide el NOMBRE
     // (entryEfectiva), así que no es un conflicto: se usa la entrada del código.
     if (mismoCodigo.length > 0 && / cortisol /.test(` ${normStr(nombre)} `)) {
-      return { entry: mismoCodigo[0], conflict: false };
+      const mN = muestraDelNombre(nombre);
+      const mejor = mismoCodigo.find(c => { const mc = muestraDelNombre(c.nombre); return [...mN].some(x => mc.has(x)); }) || mismoCodigo[0];
+      return { entry: mejor, conflict: false };
     }
     if (mismoCodigo.length > 0) return { entry: null, conflict: true, existentes: mismoCodigo };
   }
@@ -321,7 +323,7 @@ export function entryEfectiva(entry, nombre) {
   // tenía como Saliva, se corrige a tubo de suero (Amarillo).
   const mC = muestraDelNombre(nombre);
   if (/ cortisol /.test(` ${normStr(nombre)} `) && mC.has("sangre") && !mC.has("saliva") && !mC.has("orina")) {
-    return entry.tubo === "Saliva" ? { ...entry, tubo: "Amarillo", grupo: "", cantidadTubos: 1, cubrirLuz: false } : entry;
+    return ["Saliva", "Orina", "Orina 24h"].includes(entry.tubo) ? { ...entry, tubo: "Amarillo", grupo: "", cantidadTubos: 1, cubrirLuz: false } : entry;
   }
   const t = tuboPorNombre(nombre);
   if (!t || entry.tubo === t || (t === "Orina" && entry.tubo === "Orina 24h")) return entry;
