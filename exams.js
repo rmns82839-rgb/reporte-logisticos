@@ -55,6 +55,10 @@ export function sigW(s) {
 // Tipo de muestra que dice el NOMBRE ("en orina", "en suero"...). Dos
 // exámenes con el mismo código/analito pero distinta muestra NO son el
 // mismo (ej. creatinina en suero vs creatinina en orina).
+function cortisolEsSaliva(n) {
+  return / saliva | salival | nocturn[oa] | (11|23)( 00)? ?(pm|p m| h|h) | 23 00 | 6( 00| 30)? ?(am|a m) | 06( 00| 30) /.test(n)
+    || / 11 ?(pm|p m)/.test(n);
+}
 export function muestraDelNombre(nombre) {
   const n = ` ${normStr(nombre)} `;
   const set = new Set();
@@ -62,6 +66,13 @@ export function muestraDelNombre(nombre) {
   if (/ suero | sangre | plasma /.test(n)) set.add("sangre");
   if (/ materia fecal | heces | coproscopico | coprologico /.test(n)) set.add("fecal");
   if (/ saliva /.test(n)) set.add("saliva");
+  // CORTISOL: solo es en saliva si el nombre lo dice ("en saliva", "saliva")
+  // o trae los horarios de la curva salival (11 pm, 6 am, 6:30 am, nocturno).
+  // Si dice solo "cortisol" (o AM/PM sin esas horas) es en sangre.
+  if (/ cortisol /.test(n)) {
+    if (cortisolEsSaliva(n)) set.add("saliva");
+    else if (set.size === 0) set.add("sangre");
+  }
   return set;
 }
 function muestrasDistintas(nombreA, nombreB) {
@@ -294,12 +305,19 @@ export function findInCatalogo(catalogo, codigo, nombre) {
 export function tuboPorNombre(nombre) {
   const n = ` ${normStr(nombre)} `;
   const m = muestraDelNombre(nombre);
+  if (/ cortisol /.test(n)) return m.has("saliva") ? "Saliva" : null;
   if (!m.has("orina") || m.size > 1) return null;
   if (/ 24 ?h | 24 horas | 24horas /.test(n)) return "Orina 24h";
   return "Orina";
 }
 export function entryEfectiva(entry, nombre) {
   if (!entry) return entry;
+  // Cortisol que NO dice saliva ni sus horarios = sangre: si la guía lo
+  // tenía como Saliva, se corrige a tubo de suero (Amarillo).
+  const mC = muestraDelNombre(nombre);
+  if (/ cortisol /.test(` ${normStr(nombre)} `) && mC.has("sangre") && !mC.has("saliva") && !mC.has("orina")) {
+    return entry.tubo === "Saliva" ? { ...entry, tubo: "Amarillo", grupo: "", cantidadTubos: 1, cubrirLuz: false } : entry;
+  }
   const t = tuboPorNombre(nombre);
   if (!t || entry.tubo === t || (t === "Orina" && entry.tubo === "Orina 24h")) return entry;
   return { ...entry, tubo: t, grupo: "", cantidadTubos: 1, cubrirLuz: false };
