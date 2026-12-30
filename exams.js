@@ -305,7 +305,7 @@ export function findInCatalogo(catalogo, codigo, nombre) {
 export function tuboPorNombre(nombre) {
   const n = ` ${normStr(nombre)} `;
   const m = muestraDelNombre(nombre);
-  if (/ cortisol /.test(n)) return m.has("saliva") ? "Saliva" : null;
+  if (/ cortisol /.test(n) && !m.has("orina")) return m.has("saliva") ? "Saliva" : null;
   if (!m.has("orina") || m.size > 1) return null;
   if (/ 24 ?h | 24 horas | 24horas /.test(n)) return "Orina 24h";
   return "Orina";
